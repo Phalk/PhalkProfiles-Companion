@@ -45,7 +45,7 @@ namespace PhalkProfilesStandalone
         string page = "inicio";
         public MainWindow(TrayApplication app)
         {
-            this.app = app; Text = "Phalk Profiles"; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            this.app = app; Text = "PhalkProfiles-Companion"; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             StartPosition = FormStartPosition.CenterScreen; Size = new Size(1270, 800); MinimumSize = new Size(980, 650);
             BackColor = AppTheme.Background; ForeColor = AppTheme.Text; Font = new Font("Segoe UI", 9F);
             var sidebar = new Panel { Dock = DockStyle.Left, Width = 218, BackColor = AppTheme.Sidebar, Padding = new Padding(16, 22, 16, 16) };

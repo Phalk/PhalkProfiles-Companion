@@ -1,4 +1,4 @@
-param([string]$Output = 'bin\PhalkProfilesStandalone.exe')
+param([string]$Output = 'bin\PhalkProfiles-Companion.exe')
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $toolsDir = Join-Path $PSScriptRoot '.buildtools'

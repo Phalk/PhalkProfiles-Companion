@@ -1,10 +1,10 @@
-# Phalk Profiles Standalone
+# PhalkProfiles-Companion
 
 A Windows application that synchronizes locally available games and shortcuts with [Phalk Profiles](https://www.phalk.net/profiles/) and manages save backups. It remains available in the system tray when its window is closed.
 
 ## Build and setup
 
-Run `build.cmd`. The first build downloads the Roslyn compiler and Newtonsoft.Json from NuGet into `.buildtools`. Newtonsoft.Json, YamlDotNet and their licenses are embedded in the executable; no separate Newtonsoft.Json DLL is needed. Windows system libraries, including `winsqlite3.dll` for GOG integration, remain provided by Windows. A custom executable name can be built with `powershell -ExecutionPolicy Bypass -File build.ps1 -Output bin\PhalkProfilesStandalone-test.exe`.
+Run `build.cmd`. The first build downloads the Roslyn compiler and Newtonsoft.Json from NuGet into `.buildtools`. Newtonsoft.Json, YamlDotNet and their licenses are embedded in the executable; no separate Newtonsoft.Json DLL is needed. Windows system libraries, including `winsqlite3.dll` for GOG integration, remain provided by Windows. A custom executable name can be built with `powershell -ExecutionPolicy Bypass -File build.ps1 -Output bin\PhalkProfiles-Companion-test.exe`.
 
 Open the app and enter your Phalk Profiles username and password under **Configurações**. The password is protected using Windows account encryption. The app reads existing playtime through the website's authenticated playtime API; the server must have that API update installed.
 
@@ -12,7 +12,7 @@ The main window has separate sections for **Visão geral**, **Jogos detectados**
 
 The interface supports Portuguese (Brazil) and English. It initially follows the Windows display language: Portuguese Windows uses Portuguese and other languages fall back to English. In **Configurações → Idioma** (or **Settings → Language**) choose the system language or a specific language and click **Aplicar idioma / Apply language**. The choice is applied immediately and saved separately from account settings.
 
-To start directly in the system tray without opening the main window, run `PhalkProfilesStandalone.exe -silent`. Double-click the tray icon or use **Abrir Phalk Profiles** to open it. The flag does not change the configured Windows startup setting.
+To start directly in the system tray without opening the main window, run `PhalkProfiles-Companion.exe -silent`. Double-click the tray icon or use **Abrir PhalkProfiles-Companion** to open it. The flag does not change the configured Windows startup setting.
 
 ## Features
 

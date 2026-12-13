@@ -110,7 +110,7 @@ namespace PhalkProfilesStandalone
             menu.Items.Add(gameStatus);
             menu.Items.Add(timeStatus);
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Abrir Phalk Profiles", null, delegate { ShowMain("inicio"); });
+            menu.Items.Add("Abrir PhalkProfiles-Companion", null, delegate { ShowMain("inicio"); });
             menu.Items.Add("Sincronizar agora", null, delegate { SyncAll(); });
             menu.Items.Add("Jogos detectados", null, delegate { ShowMain("jogos"); });
             menu.Items.Add("Saves e backups", null, delegate { ShowMain("saves"); });
@@ -121,7 +121,7 @@ namespace PhalkProfilesStandalone
             menu.Items.Add("Sair", null, delegate { ExitApplication(); });
             foreach (ToolStripItem item in menu.Items) if (!(item is ToolStripSeparator)) item.Tag = item.Text;
             Localization.Apply(menu);
-            tray = new NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath), Text = "Phalk Profiles", ContextMenuStrip = menu, Visible = true };
+            tray = new NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath), Text = "PhalkProfiles-Companion", ContextMenuStrip = menu, Visible = true };
             tray.DoubleClick += delegate { ShowMain("inicio"); };
             var dispatchHandle = dispatcher.Handle;
             timer = new Timer { Interval = 10000 };
