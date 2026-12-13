@@ -8,10 +8,6 @@ Run `build.cmd`. The first build downloads the Roslyn compiler and Newtonsoft.Js
 
 Open the app and enter your Phalk Profiles username and password under **Configurações**. The password is protected using Windows account encryption. The app reads existing playtime through the website's authenticated playtime API; the server must have that API update installed.
 
-The main window has separate sections for **Visão geral**, **Jogos detectados**, **Saves e backups**, **Sincronização**, and **Configurações**. Closing the window hides it; open it again by double-clicking the tray icon. Use **Sair** in the tray menu to quit.
-
-The interface supports Portuguese (Brazil) and English. It initially follows the Windows display language: Portuguese Windows uses Portuguese and other languages fall back to English. In **Configurações → Idioma** (or **Settings → Language**) choose the system language or a specific language and click **Aplicar idioma / Apply language**. The choice is applied immediately and saved separately from account settings.
-
 To start directly in the system tray without opening the main window, run `PhalkProfiles-Companion.exe -silent`. Double-click the tray icon or use **Abrir PhalkProfiles-Companion** to open it. The flag does not change the configured Windows startup setting.
 
 ## Features
