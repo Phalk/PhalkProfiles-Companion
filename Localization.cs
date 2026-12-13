@@ -51,6 +51,12 @@ namespace PhalkProfilesStandalone
             Add("A detecção já está em andamento. Tente novamente em instantes.", "Detection is already running. Please try again shortly."); Add("Este jogo já possui uma configuração de conquistas.", "This game already has an achievement configuration.");
             Add("A sincronização está em andamento. A detecção será aplicada automaticamente em instantes.", "Synchronization is in progress. Detection will be applied automatically shortly.");
             Add("Arquivo ainda não encontrado", "File not found yet");
+            Add("Arquivo de definições (nome e descrição das conquistas)", "Definitions file (achievement names and descriptions)");
+            Add("Selecione achievements.json em steam_settings ou o tenoke.ini do jogo.", "Select achievements.json in steam_settings or the game's tenoke.ini.");
+            Add("Exibir notificações de conquistas locais", "Show local achievement notifications");
+            Add("Testar notificação de conquista", "Test achievement notification");
+            Add("Esta é uma conquista de teste", "This is a test achievement");
+            Add("O overlay aparece sobre jogos em janela sem bordas (windowed fullscreen); não funciona em tela cheia exclusiva.", "The overlay appears over borderless windowed games (windowed fullscreen); it does not work in exclusive fullscreen.");
             Add("Notificar novas conquistas locais no Windows", "Show Windows notifications for new local achievements");
             Add("Conquista desbloqueada!", "Achievement unlocked!");
             Add("Abrir página do save", "Open save page"); Add("Atualizar tamanho", "Refresh size"); Add("Abre a lista de Cloud Saves no site; entre na sua conta se necessário.", "Opens the Cloud Saves list on the website; sign in if needed.");
@@ -68,6 +74,7 @@ namespace PhalkProfilesStandalone
             Add("Carregando armazenamento...", "Loading storage..."); Add("Consultando armazenamento...", "Checking storage...");
             Add("Configure sua conta para consultar o armazenamento.", "Configure your account to check storage."); Add("Não foi possível consultar o armazenamento. Clique em Atualizar.", "Could not check storage. Click Refresh.");
             Add("DESTINO DO BACKUP", "BACKUP DESTINATION"); Add("Escolha onde suas cópias serão guardadas. O destino vale para todos os jogos.", "Choose where your backups are stored. This destination applies to all games.");
+            Add("O destino vale para todos os jogos.", "This destination applies to all games."); Add("Configure o destino e escolha um jogo para gerenciar seus saves.", "Set the destination and choose a game to manage its saves.");
             Add("Escolher destino...", "Choose destination..."); Add("ARQUIVOS DE SAVE", "SAVE FILES"); Add("Selecione o que deve ser incluído no backup deste jogo.", "Choose what to include in this game's backup.");
             Add("AUTOMAÇÃO", "AUTOMATION"); Add("Configure o comportamento para este jogo.", "Configure behavior for this game.");
             Add("BACKUP E RESTAURAÇÃO", "BACKUP AND RESTORE"); Add("Salve a configuração e crie uma cópia. Para restaurar, feche o jogo primeiro.", "Save the settings and create a backup. Close the game before restoring."); Add("Salvar configuração", "Save settings");
@@ -146,12 +153,12 @@ namespace PhalkProfilesStandalone
         public static string TranslateDynamic(string value)
         {
             if (value == null) return null;
+            if (value.StartsWith("Saved to ", StringComparison.Ordinal)) return value.StartsWith("Saved to Local folder", StringComparison.Ordinal) ? Format("Backup realizado.", "Backup completed.") : Format("Cloud Backup realizado.", "Cloud backup completed.");
             string exact = T(value); if (exact != value) return exact;
             if (IsPortuguese) {
                 if (value.StartsWith("Pending upload —", StringComparison.Ordinal)) return "Backup pendente —" + value.Substring("Pending upload —".Length);
                 if (value.StartsWith("Pending upload: ", StringComparison.Ordinal)) return "Backup pendente: " + TranslateDynamic(value.Substring("Pending upload: ".Length));
                 if (value == "Pending upload") return "Backup pendente";
-                if (value.StartsWith("Saved to ", StringComparison.Ordinal)) return "Salvo em " + value.Substring("Saved to ".Length).Replace("Local folder", "pasta local").Replace(" (or the same content already exists).", " (ou o mesmo conteúdo já existe).");
                 foreach (var pair in PortuguesePrefixes) if (value.StartsWith(pair.Key, StringComparison.Ordinal)) return pair.Value + value.Substring(pair.Key.Length);
                 return value;
             }
@@ -163,7 +170,7 @@ namespace PhalkProfilesStandalone
         public static string Format(string pt, string en, params object[] args) { return String.Format(IsPortuguese ? pt : en, args); }
         public static string Reason(string reason)
         {
-            if (!IsPortuguese && reason != null) return reason.Replace("Catálogo Ludusavi", "Ludusavi catalog").Replace("Comunidade (não verificado)", "Community (unverified)");
+            if (!IsPortuguese && reason != null) return reason.Replace("Catálogo de saves", "Save locations catalog").Replace("Comunidade (não verificado)", "Community (unverified)");
             if (!IsPortuguese || reason == null) return reason;
             if (reason == "Created") return "Criado";
             if (reason == "Modified") return "Modificado";

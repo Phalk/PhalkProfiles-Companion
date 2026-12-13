@@ -19,7 +19,6 @@ namespace PhalkProfilesStandalone
         readonly Label emptyPaths = new Label { Dock = DockStyle.Fill, Text = "Nenhum save selecionado. Use a detecção automática ou adicione um arquivo ou pasta.", ForeColor = AppTheme.Muted, TextAlign = System.Drawing.ContentAlignment.MiddleLeft, Tag = "save-muted" };
         readonly CheckBox automatic = new CheckBox { Text = "Fazer backup automaticamente ao fechar o jogo", AutoSize = true };
         readonly CheckBox excludeDetection = new CheckBox { Text = "Não sugerir detecção automática para este jogo", AutoSize = true };
-        readonly Label status = new Label { AutoSize = true };
         readonly Label sizeInfo = new Label { AutoSize = true, ForeColor = AppTheme.Muted, Margin = new Padding(0, 8, 12, 0), Tag = "save-muted" };
         readonly Button openSavePage;
         System.Threading.CancellationTokenSource sizeRequest;
@@ -29,15 +28,9 @@ namespace PhalkProfilesStandalone
             this.manager = manager; this.game = game; this.isRunning = isRunning; profile = manager.Get(game);
             Text = "Saves e backups — " + game.Name; Width = 950; Height = 610; MinimumSize = new System.Drawing.Size(800, 500); StartPosition = FormStartPosition.CenterParent;
             var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = AppTheme.Background };
-            var layout = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = false, Height = 800, ColumnCount = 1, RowCount = 4, BackColor = AppTheme.Background };
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 145)); layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 305));
+            var layout = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = false, Height = 655, ColumnCount = 1, RowCount = 3, BackColor = AppTheme.Background };
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 305));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 125)); layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 225));
-            var destination = Section("DESTINO DO BACKUP", "Escolha onde suas cópias serão guardadas. O destino vale para todos os jogos.");
-            status.AutoSize = false; status.Height = 25; status.Dock = DockStyle.Top; status.ForeColor = AppTheme.Accent; status.Tag = "save-status";
-            var destinationActions = ActionsRow();
-            destinationActions.Controls.Add(Button("Escolher destino...", delegate { DestinationSettings(); }));
-            destinationActions.Controls.Add(Button("Reenviar backups pendentes", async delegate { await Run(delegate { manager.Retry(); return "Backups pendentes: " + manager.PendingCount; }); }));
-            destination.Controls.Add(destinationActions); destination.Controls.Add(status); ArrangeSection(destination); layout.Controls.Add(destination, 0, 0);
             var files = Section("ARQUIVOS DE SAVE", "Selecione o que deve ser incluído no backup deste jogo.");
             var sizeRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, WrapContents = false, BackColor = AppTheme.Surface, Tag = "save-card" };
             var updateSize = Button("Atualizar tamanho", delegate { RefreshSize(); });
@@ -50,10 +43,10 @@ namespace PhalkProfilesStandalone
             pathActions.Controls.Add(Button("Adicionar pasta...", delegate { AddFolder(); }));
             pathActions.Controls.Add(Button("Remover selecionado", delegate { if (paths.SelectedIndex >= 0) { profile.Entries.RemoveAt(paths.SelectedIndex); dirty = true; RefreshPaths(); } }));
             paths.HorizontalScrollbar = true; paths.Dock = DockStyle.Fill; paths.BorderStyle = BorderStyle.FixedSingle;
-            files.Controls.Add(paths); files.Controls.Add(emptyPaths); files.Controls.Add(pathActions); files.Controls.Add(sizeRow); ArrangeSection(files); files.Controls.SetChildIndex(sizeRow, files.Controls.Count - 3); layout.Controls.Add(files, 0, 1);
+            files.Controls.Add(paths); files.Controls.Add(emptyPaths); files.Controls.Add(pathActions); files.Controls.Add(sizeRow); ArrangeSection(files); files.Controls.SetChildIndex(sizeRow, files.Controls.Count - 3); layout.Controls.Add(files, 0, 0);
             var options = Section("AUTOMAÇÃO", "Configure o comportamento para este jogo.");
             var optionList = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = AppTheme.Surface, Tag = "save-card" };
-            optionList.Controls.Add(automatic); optionList.Controls.Add(excludeDetection); options.Controls.Add(optionList); ArrangeSection(options); layout.Controls.Add(options, 0, 2);
+            optionList.Controls.Add(automatic); optionList.Controls.Add(excludeDetection); options.Controls.Add(optionList); ArrangeSection(options); layout.Controls.Add(options, 0, 1);
             var actionsCard = Section("BACKUP E RESTAURAÇÃO", "Salve a configuração e crie uma cópia. Para restaurar, feche o jogo primeiro.");
             var actions = ActionsRow(true);
             actions.Height = 145;
@@ -64,8 +57,8 @@ namespace PhalkProfilesStandalone
             actions.Controls.Add(Button("Remover backup deste jogo...", async delegate { await RemoveBackup(); }));
             openSavePage = Button("Abrir página do save", delegate { try { System.Diagnostics.Process.Start("https://www.phalk.net/profiles/cloud_saves.php"); } catch (Exception ex) { Localization.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error); } });
             new ToolTip().SetToolTip(openSavePage, Localization.T("Abre a lista de Cloud Saves no site; entre na sua conta se necessário.")); actions.Controls.Add(openSavePage);
-            actionsCard.Controls.Add(actions); ArrangeSection(actionsCard); layout.Controls.Add(actionsCard, 0, 3); scroll.Controls.Add(layout); Controls.Add(scroll);
-            automatic.Checked = profile.Auto; excludeDetection.Checked = manager.DetectionDisabled(game); RefreshPaths(); RefreshStatus();
+            actionsCard.Controls.Add(actions); ArrangeSection(actionsCard); layout.Controls.Add(actionsCard, 0, 2); scroll.Controls.Add(layout); Controls.Add(scroll);
+            automatic.Checked = profile.Auto; excludeDetection.Checked = manager.DetectionDisabled(game); RefreshPaths();
             Disposed += delegate { if (sizeRequest != null) sizeRequest.Cancel(); };
             automatic.CheckedChanged += delegate { try { if (manager.HasConfiguredSaves(game)) manager.SetAutoBackup(game, automatic.Checked); else dirty = true; } catch (Exception ex) { dirty = true; Localization.Show(this, ex.Message, Text); } }; excludeDetection.CheckedChanged += delegate { dirty = true; };
         }
@@ -83,7 +76,6 @@ namespace PhalkProfilesStandalone
         static void ArrangeSection(Panel card) { var heading = card.Controls.Cast<Control>().First(c => (string)c.Tag == "save-heading"); var subtitle = card.Controls.Cast<Control>().First(c => (string)c.Tag == "save-subtitle"); card.Controls.SetChildIndex(heading, card.Controls.Count - 1); card.Controls.SetChildIndex(subtitle, card.Controls.Count - 2); }
         static FlowLayoutPanel ActionsRow(bool wrap = false) { return new FlowLayoutPanel { Dock = DockStyle.Top, Height = wrap ? 100 : 50, WrapContents = wrap, AutoScroll = true, BackColor = AppTheme.Surface, Tag = "save-card" }; }
         static Button Button(string text, EventHandler click) { var button = AppTheme.Button(text); button.Click += click; return button; }
-        void RefreshStatus() { string destination = manager.Destination; status.Text = Localization.Format("Destino: {0}   |   Backups pendentes: {1}", "Destination: {0}   |   Pending backups: {1}", destination == "Local folder" ? Localization.Format("Pasta local — {0}", "Local folder — {0}", manager.LocalFolder) : destination == "Not configured" ? Localization.Format("não configurado", "not configured") : destination, manager.PendingCount); }
         void RefreshPaths()
         {
             paths.Items.Clear();
@@ -221,11 +213,11 @@ namespace PhalkProfilesStandalone
         async Task Run(Func<string> work)
         {
             Enabled = false;
-            try { string result = await Task.Run(work); Localization.Show(this, result, Text); }
+            try { string result = await Task.Run(work); new AchievementOverlay(game.Name, Localization.TranslateDynamic(result), 5000, null, result.StartsWith("Saved to ", StringComparison.Ordinal)).Show(); }
             catch (Exception ex) { Localization.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error); }
-            finally { if (!IsDisposed) { Enabled = true; RefreshStatus(); } }
+            finally { if (!IsDisposed) Enabled = true; }
         }
-        void DestinationSettings()
+        internal static void DestinationSettings(SaveManager manager, IWin32Window owner)
         {
             using (var dialog = new Form { Text = "Destino dos backups", Width = 680, Height = 530, MinimumSize = new System.Drawing.Size(650, 500), StartPosition = FormStartPosition.CenterParent }) {
                 var tabs = new TabControl { Dock = DockStyle.Fill };
@@ -256,16 +248,16 @@ namespace PhalkProfilesStandalone
                     if (isFtp && !Int32.TryParse(fields[1].Text, out port)) { Localization.Show(dialog, "Porta inválida."); return; }
                     port = isFtp ? Int32.Parse(fields[1].Text) : 21;
                     var config = new FtpSettings { Host = fields[0].Text.Trim(), Port = port, Directory = fields[2].Text.Trim(), Username = fields[3].Text, Password = fields[4].Text, Tls = tls.Checked, Passive = passive.Checked };
-                    if (isFtp && !config.Tls && Localization.Show(dialog, "FTP sem TLS não criptografa a senha nem os arquivos. Continuar?", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-                    if (manager.PendingCount > 0 && Localization.Show(dialog, "Os backups pendentes serão enviados para este destino. Continuar?", Text, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+                    if (isFtp && !config.Tls && Localization.Show(dialog, "FTP sem TLS não criptografa a senha nem os arquivos. Continuar?", "Destino dos backups", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+                    if (manager.PendingCount > 0 && Localization.Show(dialog, "Os backups pendentes serão enviados para este destino. Continuar?", "Destino dos backups", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
                     dialog.Enabled = false;
                     try { await Task.Run(delegate { if (isLocal) manager.UseLocal(folder, limit); else if (isFtp) manager.UseFtp(config, limit); else manager.UsePhalk(); manager.SetAutoDetect(autoDetect); manager.Retry(); }); dialog.DialogResult = DialogResult.OK; dialog.Close(); }
-                    catch (Exception ex) { Localization.Show(dialog, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error); }
+                    catch (Exception ex) { Localization.Show(dialog, ex.Message, "Destino dos backups", MessageBoxButtons.OK, MessageBoxIcon.Error); }
                     finally { if (!dialog.IsDisposed) dialog.Enabled = true; }
                 });
                 tabs.SelectedIndexChanged += delegate { versions.Enabled = tabs.SelectedTab != phalk; };
                 versions.Enabled = tabs.SelectedTab != phalk;
-                bar.Controls.Add(use); dialog.Controls.Add(tabs); dialog.Controls.Add(bar); AppTheme.Apply(dialog); Localization.Apply(dialog); dialog.ShowDialog(this); if (!IsDisposed) RefreshStatus();
+                bar.Controls.Add(use); dialog.Controls.Add(tabs); dialog.Controls.Add(bar); AppTheme.Apply(dialog); Localization.Apply(dialog); dialog.ShowDialog(owner);
             }
         }
         async Task History(bool link)

@@ -76,16 +76,23 @@ namespace PhalkProfilesStandalone
             Newtonsoft.Json.Linq.JObject response = null;
             if (service.Connected) try { response = service.GetSaveLocations(requestedTitle); } catch (Exception ex) when (ex is IOException || ex is Newtonsoft.Json.JsonException) { }
             if (response == null) response = new Newtonsoft.Json.Linq.JObject { ["ludusavi"] = new Newtonsoft.Json.Linq.JObject(), ["community_paths"] = new Newtonsoft.Json.Linq.JArray() };
+            Newtonsoft.Json.Linq.JObject catalog, emulatorCatalog;
+            LudusaviManifests.Load(out catalog, out emulatorCatalog);
             var paths = (response["ludusavi"] as Newtonsoft.Json.Linq.JObject)?["paths"] as Newtonsoft.Json.Linq.JArray;
-            if (paths == null || paths.Count == 0) {
-                var catalog = SaveLocationCatalog.Load();
-                var match = SaveLocationCatalog.Exact(catalog, requestedTitle);
-                if (match != null) { response["matched_game"] = match["matched_game"]; response["ludusavi"] = match["ludusavi"]; }
-                else if (confirmedTitle == null) {
-                    string storeId = store == "steam" ? game.Id : game.SourceId;
-                    return new SaveLocationLookup { NoExactMatch = true, SimilarGames = SaveLocationCatalog.Similar(catalog, game.Name, store, storeId) };
-                }
+            if (paths == null) { response["ludusavi"] = new Newtonsoft.Json.Linq.JObject { ["paths"] = new Newtonsoft.Json.Linq.JArray() }; paths = (Newtonsoft.Json.Linq.JArray)response["ludusavi"]["paths"]; }
+            if (catalog == null) { try { catalog = SaveLocationCatalog.Load(); } catch (IOException) { } }
+            var match = catalog == null ? null : SaveLocationCatalog.Exact(catalog, requestedTitle);
+            if (match != null) {
+                response["matched_game"] = match["matched_game"];
+                var extraPaths = match["ludusavi"]?["paths"] as Newtonsoft.Json.Linq.JArray;
+                if (extraPaths != null) foreach (var item in extraPaths) paths.Add(item.DeepClone());
             }
+            string appId = store == "steam" ? game.Id : null;
+            if (String.IsNullOrEmpty(appId)) try { LocalAchievementGame localGame; var settings = LocalAchievements.Load(); if (settings.Games.TryGetValue(game.Id, out localGame) && localGame != null) appId = localGame.AppId; } catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is Newtonsoft.Json.JsonException) { }
+            var emulatorPaths = LudusaviManifests.ScopedEmulatorPaths(emulatorCatalog, appId);
+            response["emulator_paths"] = emulatorPaths;
+            bool noExact = match == null && paths.Count == 0 && confirmedTitle == null;
+            var similar = noExact && catalog != null ? SaveLocationCatalog.Similar(catalog, game.Name, store, store == "steam" ? game.Id : game.SourceId) : new List<string>();
             var roots = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                 { "<home>", Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) },
                 { "<base>", game.Location },
@@ -107,7 +114,8 @@ namespace PhalkProfilesStandalone
                     if (value != null && UInt32.TryParse(Convert.ToString(value), out account) && account != 0) roots["<storeUserId>"] = account.ToString();
                 }
             }
-            return new SaveLocationLookup { Candidates = KnownSaveLocations.Find(response, roots, store) };
+            var candidates = KnownSaveLocations.Find(response, roots, store);
+            return new SaveLocationLookup { Candidates = candidates, NoExactMatch = noExact && candidates.Count == 0, SimilarGames = similar };
         }
         public string Destination { get { return backups.Storage.Connected ? backups.Storage.Name : "Not configured"; } }
         public string LocalFolder { get { lock (stateLock) return state.LocalFolder ?? ""; } }
@@ -167,6 +175,7 @@ namespace PhalkProfilesStandalone
         {
             lock (stateLock) {
                 var games = detected.Where(g => g != null && !String.IsNullOrWhiteSpace(g.Id) && !String.IsNullOrWhiteSpace(g.Name)).GroupBy(g => g.Id, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+                if (!state.Profiles.Any(p => p.Value != null && p.Value.Entries != null && p.Value.Entries.Count > 0 && IdentityKind(p.Key) != "other" && !games.Any(g => String.Equals(g.Id, p.Key, StringComparison.OrdinalIgnoreCase)))) return;
                 var stateCopy = Util.Clone(state); var locations = new Dictionary<string, string>(saveLocations); bool changed = false, locationsChanged = false;
                 foreach (var old in state.Profiles.ToArray()) {
                     if (old.Value == null || old.Value.Entries == null || old.Value.Entries.Count == 0 || String.IsNullOrWhiteSpace(old.Value.Name) || games.Any(g => String.Equals(g.Id, old.Key, StringComparison.OrdinalIgnoreCase))) continue;

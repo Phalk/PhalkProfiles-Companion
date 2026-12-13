@@ -31,7 +31,7 @@ class KnownSaveLocationsSmoke {
             var found=KnownSaveLocations.Find(data,roots,"steam");
             Check(found.Count==4,"wrong results");
             var first=found.Single(x=>x.Path.EndsWith("slot1.sav"));
-            Check(first.Reason.Contains("Ludusavi")&&first.Reason.Contains("Comunidade"),"sources not retained");
+            Check(first.Reason.Contains("Catálogo de saves")&&first.Reason.Contains("Comunidade"),"sources not retained");
             Check(found.Single(x=>x.Path.EndsWith("slot2.txt")).Reason.StartsWith("Comunidade"),"community source lost");
             Check(found.Any(x=>x.Path.EndsWith("slot3.sav")),"recursive wildcard not expanded");
             Check(found.Count(x=>x.Folder)==1 && found.Single(x=>x.Folder).Path==many && found.Single(x=>x.Folder).Reason.Contains("outros arquivos"),"large wildcard was not safely grouped");

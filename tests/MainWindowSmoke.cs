@@ -7,9 +7,9 @@ using PhalkProfilesStandalone;
 namespace PhalkProfilesStandalone
 {
     sealed class Game { public string Id, Name, Platform, Location, Executable; }
-    sealed class SaveManager { public List<Game> ConfiguredGames(IEnumerable<Game> games) { return games.Where(g => g.Id == "1").ToList(); } }
+    sealed class SaveManager { public event EventHandler CloudChanged; public string Destination { get { return "Not configured"; } } public string LocalFolder { get { return ""; } } public int PendingCount { get { return 0; } } public void Retry() { } public List<Game> ConfiguredGames(IEnumerable<Game> games) { return games.Where(g => g.Id == "1").ToList(); } }
     sealed class CloudUsageView : Panel { public CloudUsageView(SaveManager manager) { Controls.Add(new Label { Text = "CLOUD_USAGE" }); } }
-    sealed class SavesWindow : Form { public event EventHandler BackupRemoved; public SavesWindow(SaveManager manager, Game game, Func<Game, bool> running) { Controls.Add(new Label { Text = "SAVE_EDITOR" }); } public bool CanLeave() { return true; } }
+    sealed class SavesWindow : Form { public event EventHandler BackupRemoved; public SavesWindow(SaveManager manager, Game game, Func<Game, bool> running) { Controls.Add(new Label { Text = "SAVE_EDITOR" }); } public bool CanLeave() { return true; } public static void DestinationSettings(SaveManager manager, IWin32Window owner) { } }
     static class ManualGames { public static void Add(string name, string executable) { } }
     sealed class TrayApplication {
         public static string TestData;
@@ -24,7 +24,7 @@ namespace PhalkProfilesStandalone
         public bool StartupEnabled { get { return false; } } public string CurrentGame { get { return "Nenhum jogo"; } }
         public string CurrentDuration { get { return "00:00:00"; } } public int ReviewsPending { get { return 0; } }
         public bool SyncBusy { get { return false; } } public string SyncMessage { get { return "Pronto"; } }
-        public string SaveDetectionStatus { get { return "Aguardando jogo"; } } public void TestNotification() { }
+        public string SaveDetectionStatus { get { return "Aguardando jogo"; } } public void TestNotification() { } public void TestAchievementNotification() { }
         public void RefreshLanguage() { }
         public void TriggerSync() { } public void TriggerReverseSync() { } public void TriggerReview() { }
         public void TestCredentials(string user, string password) { } public void SaveCredentials(string user, string password, bool startup) { }
@@ -48,12 +48,15 @@ static class MainWindowSmoke
             Check(!Descendants(window).Any(c => c.Text == "SAVE_EDITOR"), "save editor leaked into games section");
             window.Navigate("saves");
             Check(!Descendants(window).Any(c => c.Text == "SAVE_EDITOR"), "save editor opened without choosing a game");
+            Check(Descendants(window).OfType<Button>().Any(b => b.Text == "Escolher destino..."), "global destination unavailable without a selected game");
             Check(Descendants(window).OfType<ComboBox>().First().Items.Count == 1, "unconfigured game appeared in backups");
             Check(window.SelectSaveGame("2"), "pending detection could not open an unconfigured game");
             window.Navigate("saves");
             Check(Descendants(window).OfType<ComboBox>().First().Items.Count == 1, "unconfigured draft persisted in backups list");
+            var destinationButton = Descendants(window).OfType<Button>().Single(b => b.Text == "Escolher destino...");
             Descendants(window).OfType<ComboBox>().First().SelectedIndex = 0;
             Check(Descendants(window).Any(c => c.Text == "SAVE_EDITOR"), "save editor missing");
+            Check(!destinationButton.IsDisposed && Descendants(window).OfType<Button>().Count(b => b.Text == "Escolher destino...") == 1, "destination tied to game selection");
             Check(!Descendants(window).OfType<ListView>().Any(), "games list leaked into saves section");
             bool pickerShowsAll = false; var pickerTimer = new Timer { Interval = 100 };
             pickerTimer.Tick += delegate {
@@ -68,11 +71,11 @@ static class MainWindowSmoke
             Check(Descendants(window).OfType<CheckBox>().Any(c => c.Text.Contains("Steam")), "Steam achievements setting missing");
             Check(Descendants(window).OfType<CheckBox>().Any(c => c.Text.Contains("GOG Galaxy")), "GOG achievements setting missing");
             Check(Descendants(window).OfType<CheckBox>().Any(c => c.Text.Contains("locais")), "local achievements setting missing");
-            Check(Descendants(window).OfType<CheckBox>().Any(c => c.Text == "Notificar novas conquistas locais no Windows" && c.Checked), "local unlock notifications setting missing or disabled by default");
-            Check(Descendants(window).OfType<Button>().Any(c => c.Text == "Abrir notificações do Windows"), "Windows notifications settings button missing");
+            Check(Descendants(window).OfType<CheckBox>().Any(c => c.Text == "Exibir notificações de conquistas locais" && c.Checked), "local unlock notifications setting missing or disabled by default");
+            Check(Descendants(window).OfType<Button>().Any(c => c.Text == "Testar notificação de conquista"), "achievement notification test button missing");
             Check(Descendants(window).OfType<Button>().Any(c => c.Text.Contains("arquivos locais")), "local achievements configuration button missing");
             Check(Descendants(window).OfType<Button>().Any(c => c.Text == "Detectar e revisar associações..."), "automatic achievement discovery action missing");
-            Check(Descendants(window).OfType<Label>().Any(c => c.Text.Contains("ativação automática do Não Perturbe")), "Windows do not disturb guidance missing");
+            Check(Descendants(window).OfType<Label>().Any(c => c.Text.Contains("windowed fullscreen")), "overlay compatibility guidance missing");
             window.Navigate("conquistas-locais");
             var localList=Descendants(window).OfType<ListView>().Single(); var deadline=DateTime.UtcNow.AddSeconds(5);
             while(localList.Items.Count<2 && DateTime.UtcNow<deadline) { Application.DoEvents(); System.Threading.Thread.Sleep(20); }

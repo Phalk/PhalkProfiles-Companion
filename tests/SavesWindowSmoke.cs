@@ -64,7 +64,7 @@ static class SavesWindowSmoke
                     }
                 };
                 timer.Start();
-                typeof(SavesWindow).GetMethod("DestinationSettings", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(view, null);
+                typeof(SavesWindow).GetMethod("DestinationSettings", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, new object[] { manager, view });
                 timer.Dispose(); Check(cloudTabFound, "Phalk Profiles destination missing");
                 Check(view.CanLeave(), "new view marked dirty");
                 var option = Descendants(view).OfType<CheckBox>().First(c => c.Text.Contains("automaticamente ao fechar"));

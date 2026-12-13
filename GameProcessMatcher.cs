@@ -20,6 +20,16 @@ namespace PhalkProfilesStandalone
             if (name == "games" || name == "jogos" || name == "common" || name == "steam" || name == "heroic" || name == "program files" || name == "program files (x86)") return false;
             return true;
         }
+        public static string FindRunning(IEnumerable<Game> games, string steam, IEnumerable<string> paths)
+        {
+            var list = new List<Game>(games);
+            foreach (var game in list) if (game != null && game.Platform == null && steam != null && (game.Id == steam || "steamshortcut_" + game.Id == steam)) return game.Id;
+            var matches = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var game in list) if (game != null && !String.IsNullOrEmpty(game.Id) && IsRunning(game, null, paths)) matches.Add(game.Id);
+            if (matches.Count != 1) return null;
+            foreach (string id in matches) return id;
+            return null;
+        }
         public static bool IsRunning(Game game, string steam, IEnumerable<string> paths)
         {
             if (game == null) return false;

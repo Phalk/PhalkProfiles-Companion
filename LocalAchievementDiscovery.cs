@@ -10,7 +10,7 @@ namespace PhalkProfilesStandalone
     sealed class LocalDiscoveryResult { public readonly List<LocalDiscoveryOption> Automatic = new List<LocalDiscoveryOption>(); public readonly List<LocalDiscoveryOption> Ambiguous = new List<LocalDiscoveryOption>(); public int Applied; }
     static class LocalAchievementDiscovery
     {
-        static readonly HashSet<string> IdFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "steam_appid.txt", "steam_emu.ini", "steam_api.ini", "ColdClientLoader.ini", "SmartSteamEmu.ini", "ALI213.ini", "valve.ini", "SteamConfig.ini", "hlm.ini", "ds.ini", "CPY.ini", "ColdAPI.ini", "configs.app.ini" };
+        static readonly HashSet<string> IdFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "steam_appid.txt", "steam_emu.ini", "steam_api.ini", "ColdClientLoader.ini", "SmartSteamEmu.ini", "ALI213.ini", "valve.ini", "SteamConfig.ini", "hlm.ini", "ds.ini", "CPY.ini", "ColdAPI.ini", "configs.app.ini", "tenoke.ini" };
         static readonly Regex AppId = new Regex(@"(?im)^\s*(?:steam_?app_?id|app_?id)\s*=\s*[""']?(\d+)\b", RegexOptions.Compiled);
         static bool Broad(string path) {
             if (String.IsNullOrWhiteSpace(path) || !Path.IsPathRooted(path)) return true;
@@ -41,7 +41,7 @@ namespace PhalkProfilesStandalone
         }
         static void Scan(Game game, List<LocalDiscoveryOption> options) {
             string root = GameRoot(game); if (root == null) return;
-            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var definitions = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var localProgress = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var definitions = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var localProgress = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var tenokeProgress = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             uint id; if (game.Platform == null && !game.Id.StartsWith("steamshortcut_") && UInt32.TryParse(game.Id,out id) && id != 0) ids.Add(id.ToString());
             var dirs = new Stack<Tuple<string,int>>(); dirs.Push(Tuple.Create(root,0)); int budget=1800; var deadline=DateTime.UtcNow.AddSeconds(2); bool incomplete=false;
             while (dirs.Count>0 && budget-- > 0 && DateTime.UtcNow < deadline) {
@@ -59,7 +59,20 @@ namespace PhalkProfilesStandalone
                         if (!IdFiles.Contains(name)) continue;
                         try {
                             if (new FileInfo(file).Length>262144) continue;
-                            string text=File.ReadAllText(file); if (name.Equals("steam_appid.txt",StringComparison.OrdinalIgnoreCase)) { if (UInt32.TryParse(text.Trim(),out id)&&id!=0) ids.Add(id.ToString()); }
+                            string text=File.ReadAllText(file);
+                            if (name.Equals("tenoke.ini",StringComparison.OrdinalIgnoreCase)) {
+                                bool inTenoke=false;
+                                foreach (string raw in text.Split('\n')) {
+                                    string line=raw.Trim().TrimStart('\uFEFF');
+                                    if (line.StartsWith("[") && line.EndsWith("]")) { inTenoke=line.Substring(1,line.Length-2).Trim().Equals("TENOKE",StringComparison.OrdinalIgnoreCase); continue; }
+                                    if (!inTenoke) continue;
+                                    var match=Regex.Match(line,@"^\s*(?:id|appid)\s*=\s*[""']?(\d+)\b",RegexOptions.IgnoreCase);
+                                    if (match.Success && UInt32.TryParse(match.Groups[1].Value,out id) && id!=0) ids.Add(id.ToString());
+                                }
+                                tenokeProgress.Add(Path.Combine(item.Item1,"SteamData","user_stats.ini"));
+                                definitions.Add(file);
+                            }
+                            if (name.Equals("steam_appid.txt",StringComparison.OrdinalIgnoreCase)) { if (UInt32.TryParse(text.Trim(),out id)&&id!=0) ids.Add(id.ToString()); }
                             else foreach (Match match in AppId.Matches(text)) if (UInt32.TryParse(match.Groups[1].Value,out id)&&id!=0) ids.Add(id.ToString());
                         } catch (IOException) { } catch (UnauthorizedAccessException) { }
                     }
@@ -78,9 +91,15 @@ namespace PhalkProfilesStandalone
                 } catch(IOException) { } catch(UnauthorizedAccessException) { } catch(Newtonsoft.Json.JsonException) { } catch(InvalidOperationException) { }
             }
             // Establish a baseline before the emulator creates its first progress file.
-            if(ids.Count==1 && LocalAchievements.ProgressFiles(ids.First()).Count==0 && localProgress.Count==0) foreach(string metadata in definitions) {
+            if(ids.Count==1 && LocalAchievements.ProgressFiles(ids.First()).Count==0 && localProgress.Count==0 && tenokeProgress.Count==0) foreach(string metadata in definitions) {
                 var config=new LocalAchievementGame { AppId=ids.First(), StateFile="", DefinitionsFile=metadata, Name=game.Name,AutoDiscovered=true };
                 try { if(LocalAchievements.ReadUnlocked(config)!=null)options.Add(new LocalDiscoveryOption { Game=game,Config=config,NeedsReview=incomplete }); }
+                catch(IOException) { } catch(UnauthorizedAccessException) { } catch(Newtonsoft.Json.JsonException) { } catch(InvalidOperationException) { }
+            }
+            // TENOKE creates this file on first use; track the expected path from startup.
+            foreach(string state in tenokeProgress) if (!File.Exists(state)) foreach(string metadata in definitions) {
+                var config=new LocalAchievementGame { AppId=ids.Count==1?ids.First():"", StateFile=state, DefinitionsFile=metadata, Name=game.Name, AutoDiscovered=true };
+                try { if(LocalAchievements.ReadUnlocked(config)!=null) options.Add(new LocalDiscoveryOption { Game=game,Config=config,NeedsReview=incomplete }); }
                 catch(IOException) { } catch(UnauthorizedAccessException) { } catch(Newtonsoft.Json.JsonException) { } catch(InvalidOperationException) { }
             }
             foreach(string state in localProgress) foreach(string metadata in definitions) {

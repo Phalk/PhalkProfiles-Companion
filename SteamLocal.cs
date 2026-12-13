@@ -1,12 +1,34 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace PhalkProfilesStandalone
 {
     static class SteamLocal
     {
+        public static string[] SelectAccounts(IEnumerable<string> accounts, uint activeUser)
+        {
+            var available = accounts.Where(path => File.Exists(Path.Combine(path, "config", "localconfig.vdf")) || File.Exists(Path.Combine(path, "config", "shortcuts.vdf"))).ToArray();
+            if (activeUser != 0) {
+                var active = available.Where(path => String.Equals(Path.GetFileName(path), activeUser.ToString(), StringComparison.OrdinalIgnoreCase)).ToArray();
+                if (active.Length == 1) return active;
+            }
+            // A stale Steam registry value must not hide the only locally available account.
+            return available.Length == 1 ? available : new string[0];
+        }
+        public static List<Dictionary<string,string>> SelectShortcuts(List<Dictionary<string,string>> live, List<Dictionary<string,string>> disk)
+        {
+            // An empty or incomplete live response is common while Steam is loading.
+            return live != null && live.Any(item => item.ContainsKey("appid") && item.ContainsKey("AppName") && !String.IsNullOrWhiteSpace(item["AppName"])) ? live : disk;
+        }
+        public static bool ShortcutId(string value, out uint id)
+        {
+            if (UInt32.TryParse(value, out id)) return true;
+            int signed; if (Int32.TryParse(value, out signed)) { id=unchecked((uint)signed); return true; }
+            return false;
+        }
         public static List<Game> ReadInstalledGames(string steamRoot, string localConfig)
         {
             var games = new List<Game>(); var libraries = new HashSet<string>(StringComparer.OrdinalIgnoreCase); libraries.Add(steamRoot);

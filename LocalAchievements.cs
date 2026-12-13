@@ -123,7 +123,7 @@ namespace PhalkProfilesStandalone
                 if (True(status)) found[pair.Key] = new State { Id = pair.Key, Time = Number(time) };
                 if (Get(v,"State") == "01000000") found[pair.Key] = new State { Id = pair.Key, Time = LittleEndian(Get(v,"Time")) };
                 if (pair.Key.Equals("Achievements", StringComparison.OrdinalIgnoreCase)) foreach (var item in v) { var parts = item.Value.Split('@'); if (parts.Length > 0 && parts[0] == "1") found[item.Key] = new State { Id = item.Key, Time = Number(parts[parts.Length-1]) }; }
-                if (pair.Key.Equals("Achievements", StringComparison.OrdinalIgnoreCase)) foreach (var item in v) { if (!Regex.IsMatch(item.Value, @"\bunlocked\s*=\s*true\b", RegexOptions.IgnoreCase)) continue; var m = Regex.Match(item.Value, @"\btime\s*=\s*(\d+)", RegexOptions.IgnoreCase); found[item.Key] = new State { Id = item.Key, Time = m.Success ? Number(m.Groups[1].Value) : 0 }; }
+                if (pair.Key.Equals("Achievements", StringComparison.OrdinalIgnoreCase)) foreach (var item in v) { if (!Regex.IsMatch(item.Value, @"\bunlocked\s*=\s*(?:true|1)\b", RegexOptions.IgnoreCase)) continue; var m = Regex.Match(item.Value, @"\btime\s*=\s*(\d+)", RegexOptions.IgnoreCase); found[item.Key] = new State { Id = item.Key, Time = m.Success ? Number(m.Groups[1].Value) : 0 }; }
                 if (pair.Key.Equals("State", StringComparison.OrdinalIgnoreCase)) foreach (var item in v) { if (item.Value != "0101") continue; Dictionary<string,string> times; string t = null; if (sections.TryGetValue("Time", out times)) times.TryGetValue(item.Key, out t); found[item.Key] = new State { Id = item.Key, Time = LittleEndian(t) }; }
             }
             return found;
@@ -135,8 +135,44 @@ namespace PhalkProfilesStandalone
             var translations = value as JObject; if (translations == null) return value.Type == JTokenType.String ? value.ToString() : null;
             return (string)(translations["brazilian"] ?? translations["portuguese"] ?? translations["english"] ?? translations.Properties().Select(p => p.Value).FirstOrDefault());
         }
+        static Dictionary<string, Dictionary<string,object>> TenokeDefinitions(string content) {
+            var names = new Dictionary<string, Dictionary<string,string>>(StringComparer.OrdinalIgnoreCase);
+            var descriptions = new Dictionary<string, Dictionary<string,string>>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string,string> current = null;
+            foreach (string raw in content.Split('\n')) {
+                string line = raw.Trim().TrimStart('\uFEFF');
+                if (line.StartsWith("[") && line.EndsWith("]")) {
+                    current = null; string section = line.Substring(1,line.Length-2).Trim();
+                    if (!section.StartsWith("ACHIEVEMENTS.",StringComparison.OrdinalIgnoreCase)) continue;
+                    string part = section.Substring("ACHIEVEMENTS.".Length), id = null;
+                    Dictionary<string,Dictionary<string,string>> target = null;
+                    if (part.EndsWith(".name",StringComparison.OrdinalIgnoreCase)) { id=part.Substring(0,part.Length-5); target=names; }
+                    else if (part.EndsWith(".desc",StringComparison.OrdinalIgnoreCase)) { id=part.Substring(0,part.Length-5); target=descriptions; }
+                    if (target != null && !String.IsNullOrWhiteSpace(id) && !target.TryGetValue(id,out current)) target[id]=current=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+                    continue;
+                }
+                if (current == null || line.StartsWith("#") || line.StartsWith(";")) continue;
+                int pos=line.IndexOf('='); if (pos<=0) continue;
+                string key=line.Substring(0,pos).Trim(), value=line.Substring(pos+1).Trim();
+                if (value.StartsWith("\"")) { int end=value.IndexOf('\"',1); if (end>=0) value=value.Substring(1,end-1); }
+                else { int comment=value.IndexOfAny(new[] {'#',';'}); if(comment>=0) value=value.Substring(0,comment).Trim(); }
+                if (!String.IsNullOrWhiteSpace(key) && !String.IsNullOrWhiteSpace(value)) current[key]=value;
+            }
+            var result = new Dictionary<string,Dictionary<string,object>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pair in names) {
+                string name=TenokeText(pair.Value); if (String.IsNullOrWhiteSpace(name)) continue;
+                Dictionary<string,string> desc; string description=descriptions.TryGetValue(pair.Key,out desc) ? TenokeText(desc) : "";
+                result[pair.Key]=new Dictionary<string,object> { { "id",pair.Key }, { "name",name }, { "description",description ?? "" }, { "unlocked",true } };
+            }
+            return result;
+        }
+        static string TenokeText(Dictionary<string,string> values) {
+            string text; foreach (string language in new[] { "brazilian", "portuguese", "english" }) if (values.TryGetValue(language,out text) && !String.IsNullOrWhiteSpace(text)) return text;
+            return values.Values.FirstOrDefault();
+        }
         static Dictionary<string, Dictionary<string,object>> Definitions(string path) {
             var result = new Dictionary<string, Dictionary<string,object>>(StringComparer.OrdinalIgnoreCase); if (String.IsNullOrWhiteSpace(path) || !File.Exists(path)) return result;
+            if (Path.GetExtension(path).Equals(".ini",StringComparison.OrdinalIgnoreCase)) return TenokeDefinitions(SharedRead(path));
             var root = JToken.Parse(SharedRead(path)); var list = root as JArray;
             if (list == null && root is JObject) list = root["achievements"] as JArray;
             if (list == null && root["game"] != null && root["game"]["availableGameStats"] != null) list = root["game"]["availableGameStats"]["achievements"] as JArray;
@@ -186,7 +222,7 @@ namespace PhalkProfilesStandalone
                 if (!String.IsNullOrWhiteSpace(section) && (key.Equals("Achieved",StringComparison.OrdinalIgnoreCase) || key.Equals("HaveAchieved",StringComparison.OrdinalIgnoreCase) || key.Equals("Unlocked",StringComparison.OrdinalIgnoreCase)) && False(value)) result.Add(section);
                 if (!String.IsNullOrWhiteSpace(section) && key.Equals("State",StringComparison.OrdinalIgnoreCase) && value == "00000000") result.Add(section);
                 if (section.Equals("State",StringComparison.OrdinalIgnoreCase) && value == "0000") result.Add(key);
-                if (section.Equals("Achievements",StringComparison.OrdinalIgnoreCase) && (value.StartsWith("0@",StringComparison.Ordinal) || Regex.IsMatch(value,@"\bunlocked\s*=\s*false\b",RegexOptions.IgnoreCase))) result.Add(key);
+                if (section.Equals("Achievements",StringComparison.OrdinalIgnoreCase) && (value.StartsWith("0@",StringComparison.Ordinal) || Regex.IsMatch(value,@"\bunlocked\s*=\s*(?:false|0)\b",RegexOptions.IgnoreCase))) result.Add(key);
             }
             return result;
         }

@@ -153,8 +153,8 @@ namespace PhalkProfilesStandalone
         }
         void BuildSaves()
         {
-            var body = Page("Saves e backups", "Escolha um jogo para configurar arquivos, destinos e restaurações.");
-            var toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 100, BackColor = AppTheme.Background, AutoScroll = true };
+            var body = Page("Saves e backups", "Configure o destino e escolha um jogo para gerenciar seus saves.");
+            var toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 65, BackColor = AppTheme.Background, AutoScroll = true };
             var select = new ComboBox { Width = 300, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = AppTheme.Surface, ForeColor = AppTheme.Text, Margin = new Padding(0, 7, 12, 0) };
             saveGameSelector = select;
             var add = AppTheme.Button("Adicionar novo backup", true); var refresh = AppTheme.Button("Atualizar jogos"); var review = AppTheme.Button("Revisar detecções");
@@ -201,8 +201,21 @@ namespace PhalkProfilesStandalone
             };
             refresh.Click += delegate { load(); }; review.Click += delegate { if (currentSaves != null && !currentSaves.CanLeave()) return; app.TriggerReview(); load(); };
             toolbar.Controls.Add(new Label { Text = "Backups", AutoSize = true, ForeColor = AppTheme.Muted, Margin = new Padding(0, 11, 8, 0) }); toolbar.Controls.Add(select); toolbar.Controls.Add(add); toolbar.Controls.Add(refresh); toolbar.Controls.Add(review);
-            var usage = new CloudUsageView(app.SavesForDisplay());
-            body.Controls.Add(host); body.Controls.Add(toolbar); body.Controls.Add(usage); load();
+            var managerGlobal = app.SavesForDisplay();
+            var destination = new Panel { Dock = DockStyle.Top, Height = 135, Padding = new Padding(18, 10, 18, 8), BackColor = AppTheme.Surface, Tag = "save-card" };
+            var destinationTitle = AppTheme.Label("DESTINO DO BACKUP", 10, AppTheme.Accent, true); destinationTitle.Location = new Point(18, 9); destinationTitle.Tag = "save-heading";
+            var destinationHelp = AppTheme.Label("O destino vale para todos os jogos.", 9, AppTheme.Muted); destinationHelp.Location = new Point(18, 32); destinationHelp.Tag = "save-muted";
+            var destinationStatus = AppTheme.Label("", 9, AppTheme.Accent); destinationStatus.Location = new Point(18, 54); destinationStatus.Tag = "save-status";
+            Action refreshDestination = delegate { string value = managerGlobal.Destination; destinationStatus.Text = Localization.Format("Destino: {0}   |   Backups pendentes: {1}", "Destination: {0}   |   Pending backups: {1}", value == "Local folder" ? Localization.Format("Pasta local — {0}", "Local folder — {0}", managerGlobal.LocalFolder) : value == "Not configured" ? Localization.Format("não configurado", "not configured") : value, managerGlobal.PendingCount); };
+            var destinationActions = new FlowLayoutPanel { Location = new Point(18, 80), AutoSize = true, BackColor = AppTheme.Surface, Tag = "save-card" };
+            var chooseDestination = AppTheme.Button("Escolher destino..."); var retry = AppTheme.Button("Reenviar backups pendentes");
+            chooseDestination.Click += delegate { SavesWindow.DestinationSettings(managerGlobal, this); refreshDestination(); };
+            retry.Click += async delegate { retry.Enabled = false; try { await Task.Run(delegate { managerGlobal.Retry(); }); Localization.Show(this, Localization.Format("Backups pendentes: {0}", "Pending backups: {0}", managerGlobal.PendingCount), "Saves e backups"); } catch (Exception ex) { Localization.Show(this, ex.Message, "Saves e backups", MessageBoxButtons.OK, MessageBoxIcon.Error); } finally { if (!destination.IsDisposed) { retry.Enabled = true; refreshDestination(); } } };
+            EventHandler cloudChanged = delegate { if (!destination.IsDisposed && destination.IsHandleCreated) try { destination.BeginInvoke((MethodInvoker)delegate { if (!destination.IsDisposed) refreshDestination(); }); } catch (InvalidOperationException) { } };
+            managerGlobal.CloudChanged += cloudChanged; destination.Disposed += delegate { managerGlobal.CloudChanged -= cloudChanged; };
+            destinationActions.Controls.Add(chooseDestination); destinationActions.Controls.Add(retry); destination.Controls.Add(destinationTitle); destination.Controls.Add(destinationHelp); destination.Controls.Add(destinationStatus); destination.Controls.Add(destinationActions); refreshDestination();
+            var usage = new CloudUsageView(managerGlobal);
+            body.Controls.Add(host); body.Controls.Add(toolbar); body.Controls.Add(destination); body.Controls.Add(usage); load();
         }
         Game ChooseBackupGame()
         {
@@ -250,16 +263,11 @@ namespace PhalkProfilesStandalone
             var local = app.LocalAchievementSettings();
             var localEnabled = new CheckBox { Text = "Enviar conquistas locais de emuladores", AutoSize = true, Checked = local.Enabled, ForeColor = AppTheme.Text, Margin = new Padding(0, 4, 0, 12) };
             p.Controls.Add(localEnabled);
-            var localNotifications = new CheckBox { Text = "Notificar novas conquistas locais no Windows", AutoSize = true, Checked = local.NotificationsEnabled, ForeColor = AppTheme.Text, Margin = new Padding(0, 0, 0, 12) };
+            var localNotifications = new CheckBox { Text = "Exibir notificações de conquistas locais", AutoSize = true, Checked = local.NotificationsEnabled, ForeColor = AppTheme.Text, Margin = new Padding(0, 0, 0, 12) };
             p.Controls.Add(localNotifications);
-            var windowsNotifications = AppTheme.Button("Abrir notificações do Windows"); p.Controls.Add(windowsNotifications);
-            p.Controls.Add(AppTheme.Label("No Windows, desative a ativação automática do Não Perturbe durante jogos e tela cheia.", 9, AppTheme.Muted));
-            p.Controls.Add(AppTheme.Label("Caso contrário, as notificações de conquistas podem não aparecer.", 9, AppTheme.Muted));
-            windowsNotifications.Click += delegate {
-                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true }); }
-                catch (Exception ex) { Localization.Show(this, ex.Message, "Notificações do Windows", MessageBoxButtons.OK, MessageBoxIcon.Error); }
-            };
-            p.Controls.Add(AppTheme.Label("Jogos compatíveis são identificados automaticamente; associações duvidosas pedem confirmação.", 9, AppTheme.Muted));
+            var testOverlay = AppTheme.Button("Testar notificação de conquista"); p.Controls.Add(testOverlay);
+            testOverlay.Click += delegate { app.TestAchievementNotification(); };
+            p.Controls.Add(AppTheme.Label("O overlay aparece sobre jogos em janela sem bordas (windowed fullscreen); não funciona em tela cheia exclusiva.", 9, AppTheme.Muted));
             var discover = AppTheme.Button("Detectar e revisar associações..."); p.Controls.Add(discover);
             discover.Click += async delegate {
                 discover.Enabled = false;
@@ -276,6 +284,7 @@ namespace PhalkProfilesStandalone
             var configure = AppTheme.Button("Configurar jogos e arquivos locais..."); p.Controls.Add(configure);
             configure.Click += delegate { using (var dialog = new LocalAchievementsWindow(app, app.LocalAchievementSettings())) dialog.ShowDialog(this); };
             var viewLocal = AppTheme.Button("Ver conquistas locais"); p.Controls.Add(viewLocal); viewLocal.Click += delegate { Navigate("conquistas-locais"); };
+            p.Controls.Add(AppTheme.Label("Jogos compatíveis são identificados automaticamente; associações duvidosas pedem confirmação.", 9, AppTheme.Muted));
             var save = AppTheme.Button("Salvar configurações", true); p.Controls.Add(save);
             save.Click += delegate { try { app.SetSteamAchievements(enabled.Checked); app.SetGogAchievements(gog.Checked); var updated = app.LocalAchievementSettings(); updated.Enabled = localEnabled.Checked; updated.NotificationsEnabled = localNotifications.Checked; app.SaveLocalAchievementSettings(updated); Localization.Show(this, "Configurações salvas.", Text); } catch (Exception ex) { Localization.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error); } };
             body.Controls.Add(card);

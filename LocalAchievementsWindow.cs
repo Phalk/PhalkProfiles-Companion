@@ -20,9 +20,9 @@ namespace PhalkProfilesStandalone
             panel.Controls.Add(AppTheme.Label("Steam App ID (para busca automática)", 9, AppTheme.Text, true)); panel.Controls.Add(appId);
             panel.Controls.Add(AppTheme.Label("Arquivo de progresso (opcional; vazio procura pelos caminhos conhecidos)", 9, AppTheme.Text, true));
             panel.Controls.Add(Row(state, "Escolher..."));
-            panel.Controls.Add(AppTheme.Label("Arquivo JSON de definições (nome e descrição das conquistas)", 9, AppTheme.Text, true));
+            panel.Controls.Add(AppTheme.Label("Arquivo de definições (nome e descrição das conquistas)", 9, AppTheme.Text, true));
             panel.Controls.Add(Row(definitions, "Escolher..."));
-            panel.Controls.Add(AppTheme.Label("Selecione o achievements.json de definições em steam_settings, quando disponível.", 9, AppTheme.Muted));
+            panel.Controls.Add(AppTheme.Label("Selecione achievements.json em steam_settings ou o tenoke.ini do jogo.", 9, AppTheme.Muted));
             panel.Controls.Add(AppTheme.Label("Apenas conquistas desbloqueadas com definição local são enviadas.", 9, AppTheme.Muted));
             var actions = new FlowLayoutPanel { AutoSize = true, Width = 620, WrapContents = false, BackColor = AppTheme.Background };
             var save = AppTheme.Button("Salvar jogo", true); var preview = AppTheme.Button("Verificar arquivos"); var close = AppTheme.Button("Fechar");

@@ -23,8 +23,8 @@ namespace PhalkProfilesStandalone
         {
             AppDomain.CurrentDomain.AssemblyResolve += delegate(object sender, ResolveEventArgs e) {
                 var name = new System.Reflection.AssemblyName(e.Name);
-                if (!String.Equals(name.Name, "Newtonsoft.Json", StringComparison.Ordinal)) return null;
-                using (var stream = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("PhalkProfiles.Dependencies.Newtonsoft.Json.dll")) {
+                if (!String.Equals(name.Name, "Newtonsoft.Json", StringComparison.Ordinal) && !String.Equals(name.Name, "YamlDotNet", StringComparison.Ordinal)) return null;
+                using (var stream = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("PhalkProfiles.Dependencies." + name.Name + ".dll")) {
                     if (stream == null) return null;
                     using (var buffer = new MemoryStream()) { stream.CopyTo(buffer); return System.Reflection.Assembly.Load(buffer.ToArray()); }
                 }
@@ -57,6 +57,7 @@ namespace PhalkProfilesStandalone
         readonly Timer localNoticeTimer;
         readonly LocalAchievementMonitor localAchievementMonitor = new LocalAchievementMonitor();
         readonly Queue<LocalAchievementNotice> localNotices = new Queue<LocalAchievementNotice>();
+        AchievementOverlay achievementOverlay;
         Dictionary<string, string> localGameNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         DateTime nextGameNamesRefresh;
         bool scanningLocalAchievements;
@@ -95,8 +96,7 @@ namespace PhalkProfilesStandalone
         Game saveDetectionGame;
         readonly List<PendingSaveReview> pendingReviews = new List<PendingSaveReview>();
         ToolStripMenuItem reviewMenu;
-        volatile bool reviewBalloonActive;
-        volatile bool localDiscoveryBalloonActive;
+        AchievementOverlay noticeOverlay;
         MainWindow mainWindow;
         public TrayApplication(bool silent)
         {
@@ -122,7 +122,6 @@ namespace PhalkProfilesStandalone
             foreach (ToolStripItem item in menu.Items) if (!(item is ToolStripSeparator)) item.Tag = item.Text;
             Localization.Apply(menu);
             tray = new NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath), Text = "Phalk Profiles", ContextMenuStrip = menu, Visible = true };
-            tray.BalloonTipClicked += delegate { if (reviewBalloonActive && pendingReviews.Count > 0) { reviewBalloonActive = false; ReviewPendingSaves(); } else if (localDiscoveryBalloonActive) { localDiscoveryBalloonActive = false; ShowMain("conquistas"); } };
             tray.DoubleClick += delegate { ShowMain("inicio"); };
             var dispatchHandle = dispatcher.Handle;
             timer = new Timer { Interval = 10000 };
@@ -192,7 +191,7 @@ namespace PhalkProfilesStandalone
             try {
                 var result = await DiscoverLocalAchievements(); if (result == null || exiting) return;
                 string key = String.Join("|", result.Ambiguous.Select(x => x.Game.Id + ":" + x.Config.AppId + ":" + x.Config.StateFile).OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
-                if (key.Length > 0 && key != lastAmbiguousDiscovery) { ShowNotice(8000, "Conquistas locais", "Há associações que precisam de confirmação em Conquistas.", ToolTipIcon.Info); localDiscoveryBalloonActive = true; }
+                if (key.Length > 0 && key != lastAmbiguousDiscovery) ShowNotice(8000, "Conquistas locais", "Há associações que precisam de confirmação em Conquistas.", ToolTipIcon.Info, delegate { ShowMain("conquistas"); });
                 lastAmbiguousDiscovery = key;
             } catch (Exception ex) { Log(ex); }
         }
@@ -200,6 +199,7 @@ namespace PhalkProfilesStandalone
             if (busy) throw new InvalidOperationException("Aguarde a sincronização terminar antes de alterar as conquistas.");
             LocalAchievements.Save(config); lock (fingerprints) fingerprints.Clear();
             localAchievementRevision++; localNotices.Clear(); localNoticeTimer.Stop();
+            if (achievementOverlay != null && !achievementOverlay.IsDisposed) achievementOverlay.Close();
         }
         void ScanLocalAchievements()
         {
@@ -224,8 +224,14 @@ namespace PhalkProfilesStandalone
         void ShowNextLocalAchievement()
         {
             if (exiting || localNotices.Count == 0) { localNoticeTimer.Stop(); return; }
-            var notice = localNotices.Dequeue(); ShowNotice(6000, "Conquista desbloqueada!", notice.Game + "\n" + notice.Name, ToolTipIcon.Info);
+            var notice = localNotices.Dequeue();
+            if (achievementOverlay != null && !achievementOverlay.IsDisposed) achievementOverlay.Close();
+            achievementOverlay = new AchievementOverlay(notice.Game, notice.Name); achievementOverlay.Show();
             localNoticeTimer.Start();
+        }
+        internal void TestAchievementNotification() {
+            if (localNotices.Count < 100) localNotices.Enqueue(new LocalAchievementNotice { Game = "Phalk Profiles", Name = Localization.T("Esta é uma conquista de teste") });
+            if (!localNoticeTimer.Enabled) ShowNextLocalAchievement();
         }
         internal bool SteamAchievementsEnabled { get { return steamAchievements; } }
         bool ReadAchievementSetting(string name)
@@ -259,9 +265,13 @@ namespace PhalkProfilesStandalone
         internal string CurrentDuration { get { long seconds = sessionStarted.HasValue ? Math.Max(0, (long)(DateTime.UtcNow - sessionStarted.Value).TotalSeconds) : 0; return String.Format("{0:00}:{1:00}:{2:00}", seconds / 3600, (seconds / 60) % 60, seconds % 60); } }
         internal string SaveDetectionStatus { get { return Localization.TranslateDynamic(detectionStatus); } }
         internal void TestNotification() { ShowNotice(10000, "Phalk Profiles", "Teste de notificação: o aplicativo está em execução.", ToolTipIcon.Info); }
-        void ShowNotice(int timeout, string title, string message, ToolTipIcon icon)
+        void ShowNotice(int timeout, string title, string message, ToolTipIcon icon, Action action = null, bool compact = false)
         {
-            reviewBalloonActive = false; localDiscoveryBalloonActive = false; tray.ShowBalloonTip(timeout, Localization.T(title), Localization.TranslateDynamic(message), icon);
+            if (exiting || dispatcher.IsDisposed) return;
+            if (dispatcher.InvokeRequired) { try { dispatcher.BeginInvoke((MethodInvoker)delegate { ShowNotice(timeout, title, message, icon, action, compact); }); } catch (InvalidOperationException) { } return; }
+            if (noticeOverlay != null && !noticeOverlay.IsDisposed) noticeOverlay.Close();
+            noticeOverlay = new AchievementOverlay(Localization.TranslateDynamic(title), Localization.TranslateDynamic(message), timeout, action, compact);
+            noticeOverlay.Show();
         }
         internal int ReviewsPending { get { return pendingReviews.Count; } }
         internal bool SyncBusy { get { return busy; } }
@@ -426,8 +436,7 @@ namespace PhalkProfilesStandalone
             foreach (var item in candidates) if (seen.Add(item.Path + "|" + item.Folder)) review.Candidates.Add(item);
             review.Problems = problems; GetSaveManager().WriteReviews(pendingReviews); UpdateReviewMenu();
             if (runningGame == null) detectionStatus = "Revisão pendente: " + game.Name + ".";
-            localDiscoveryBalloonActive = false; reviewBalloonActive = true;
-            tray.ShowBalloonTip(10000, Localization.T("Fazer backup dos saves?"), Localization.Format("{0}: clique para escolher o que fazer. A revisão também está na janela do aplicativo.", "{0}: click to choose what to do. The review is also available in the app.", game.Name), ToolTipIcon.Info);
+            ShowNotice(10000, "Fazer backup dos saves?", Localization.Format("{0}: clique para revisar os saves.", "{0}: click to review saves.", game.Name), ToolTipIcon.Info, delegate { if (pendingReviews.Count > 0) ReviewPendingSaves(); });
         }
         void ReviewPendingSaves()
         {
@@ -483,7 +492,7 @@ namespace PhalkProfilesStandalone
                     if (exiting || !manager.Get(game).Auto) return;
                     if (IsGameRunning(game)) { automaticBackups.Rearm(game); return; }
                     System.Threading.ThreadPool.QueueUserWorkItem(delegate {
-                        try { string result = manager.Backup(game); ShowNotice(5000, "Cloud Saves - " + game.Name, result, ToolTipIcon.Info); }
+                        try { string result = manager.Backup(game); ShowNotice(5000, game.Name, result, ToolTipIcon.Info, null, result.StartsWith("Saved to ", StringComparison.Ordinal)); }
                         catch (Exception ex) { Log(ex); ShowNotice(5000, "Cloud Saves - " + game.Name, ex.Message, ToolTipIcon.Error); }
                     });
                 }); } catch (InvalidOperationException) { }
@@ -529,25 +538,29 @@ namespace PhalkProfilesStandalone
         List<Game> ReadGames()
         {
             var games = new List<Game>(); string root = SteamPath();
+            string installedConfig = "";
             string[] accounts = String.IsNullOrEmpty(root) || !Directory.Exists(Path.Combine(root, "userdata")) ? new string[0] : Directory.GetDirectories(Path.Combine(root, "userdata"));
-            foreach (string account in accounts)
+            uint activeUser = 0;
+            using (var active = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam\ActiveProcess")) {
+                object value = active == null ? null : active.GetValue("ActiveUser");
+                if (value != null) UInt32.TryParse(Convert.ToString(value), out activeUser);
+            }
+            foreach (string account in SteamLocal.SelectAccounts(accounts, activeUser))
             {
-                using (var active = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam\ActiveProcess")) {
-                    object activeUser = active == null ? null : active.GetValue("ActiveUser");
-                    if (activeUser != null && Convert.ToUInt32(activeUser) != 0 && Convert.ToUInt32(activeUser).ToString() != Path.GetFileName(account)) continue;
-                }
                 string config = Path.Combine(account, "config"), shortcuts = Path.Combine(config, "shortcuts.vdf"), local = Path.Combine(config, "localconfig.vdf");
-                if (!File.Exists(local)) continue;
-                string text; using (var f = new FileStream(local, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(f)) text = r.ReadToEnd();
-                List<Dictionary<string, string>> shortcutList;
-                lock (liveLock) shortcutList = liveShortcuts;
-                if (shortcutList == null) shortcutList = File.Exists(shortcuts) ? Vdf.ReadShortcuts(shortcuts) : new List<Dictionary<string, string>>();
+                string text = "";
+                if (File.Exists(local)) using (var f = new FileStream(local, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(f)) text = r.ReadToEnd();
+                installedConfig = text;
+                List<Dictionary<string, string>> live;
+                lock (liveLock) live = liveShortcuts;
                 var diskShortcuts = new List<Dictionary<string, string>>();
                 try { if (File.Exists(shortcuts)) diskShortcuts = Vdf.ReadShortcuts(shortcuts); } catch (Exception ex) { Log(ex); }
+                var shortcutList = SteamLocal.SelectShortcuts(live, diskShortcuts);
                 foreach (var item in shortcutList)
                 {
                     string id; if (!item.TryGetValue("appid", out id)) continue;
-                    uint appid; if (!UInt32.TryParse(id, out appid)) continue;
+                    uint appid; if (!SteamLocal.ShortcutId(id, out appid)) continue;
+                    id = appid.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     string name; if (!item.TryGetValue("AppName", out name) || String.IsNullOrWhiteSpace(name)) continue;
                     string block = TextVdf.AppBlock(text, unchecked((int)appid).ToString(System.Globalization.CultureInfo.InvariantCulture));
                     var time = Regex.Match(block ?? "", "\\\"Playtime\\\"\\s*\\\"(\\d+)\\\"", RegexOptions.IgnoreCase);
@@ -565,9 +578,10 @@ namespace PhalkProfilesStandalone
                     if (location == null && Path.IsPathRooted(executable)) location = Path.GetDirectoryName(executable);
                     games.Add(new Game { Id = gameId, Name = name, Location = location, Executable = executable, Seconds = Math.Max(minutes * 60, tracked), LastPlayed = Math.Max(unix, trackedLast) });
                 }
-                foreach (var game in SteamLocal.ReadInstalledGames(root, text)) {
-                    long tracked; trackedSeconds.TryGetValue(game.Id, out tracked); game.Seconds = Math.Max(game.Seconds, tracked); game.LastPlayed = LatestActivity(game.Id, game.LastPlayed); games.Add(game);
-                }
+            }
+            // Installed libraries exist independently of a signed-in Steam account.
+            if (!String.IsNullOrEmpty(root) && Directory.Exists(root)) foreach (var game in SteamLocal.ReadInstalledGames(root, installedConfig)) {
+                long tracked; trackedSeconds.TryGetValue(game.Id, out tracked); game.Seconds = Math.Max(game.Seconds, tracked); game.LastPlayed = LatestActivity(game.Id, game.LastPlayed); games.Add(game);
             }
             foreach (var found in OtherLibraries.Read(new List<string>())) {
                 string executable = found.Executable;
@@ -589,27 +603,7 @@ namespace PhalkProfilesStandalone
         }
         static string FindRunningGame(List<Game> games)
         {
-            string steam = RunningAppId();
-            foreach (var game in games) if (game.Platform == null && MatchesRunning(game, steam)) return game.Id;
-            var matches = new HashSet<string>();
-            foreach (var process in System.Diagnostics.Process.GetProcesses()) using (process) {
-                string path;
-                try { path = process.MainModule.FileName; } catch { continue; }
-                foreach (var game in games) {
-                    if (game.Platform == null) continue;
-                    if (!String.IsNullOrEmpty(game.Executable)) {
-                        if (String.Equals(Path.GetFullPath(game.Executable), path, StringComparison.OrdinalIgnoreCase)) matches.Add(game.Id);
-                    }
-                    if (!String.IsNullOrEmpty(game.Location) && game.Platform != "Manual") {
-                        string root = Path.GetFullPath(game.Location).TrimEnd('\\') + "\\";
-                        string filename = Path.GetFileNameWithoutExtension(path);
-                        if (path.StartsWith(root, StringComparison.OrdinalIgnoreCase) && filename.IndexOf("launcher", StringComparison.OrdinalIgnoreCase) < 0 && filename.IndexOf("unins", StringComparison.OrdinalIgnoreCase) < 0 && filename.IndexOf("crash", StringComparison.OrdinalIgnoreCase) < 0 && filename.IndexOf("setup", StringComparison.OrdinalIgnoreCase) < 0) matches.Add(game.Id);
-                    }
-                }
-            }
-            if (matches.Count != 1) return null;
-            foreach (string id in matches) return id;
-            return null;
+            return GameProcessMatcher.FindRunning(games, RunningAppId(), RunningProcessPaths());
         }
         static List<string> RunningProcessPaths()
         {
@@ -620,7 +614,6 @@ namespace PhalkProfilesStandalone
             return paths;
         }
         static bool IsGameRunning(Game game) { return GameProcessMatcher.IsRunning(game, RunningAppId(), RunningProcessPaths()); }
-        static bool MatchesRunning(Game game, string running) { return running != null && (game.Id == running || "steamshortcut_" + game.Id == running); }
         static string RunningAppId()
         {
             using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam")) {
@@ -679,7 +672,7 @@ namespace PhalkProfilesStandalone
                         else { if (runningGame != null) BeginTracking(runningGame); timer.Start(); sessionTimer.Start(); displayTimer.Start(); backupRetryTimer.Start(); localAchievementTimer.Start(); if (localNotices.Count > 0) localNoticeTimer.Start(); }
                         return;
                     }
-                    tray.Visible = false; tray.Dispose(); dispatcher.Dispose(); ExitThread();
+                    if (achievementOverlay != null && !achievementOverlay.IsDisposed) achievementOverlay.Close(); if (noticeOverlay != null && !noticeOverlay.IsDisposed) noticeOverlay.Close(); tray.Visible = false; tray.Dispose(); dispatcher.Dispose(); ExitThread();
                 });
             });
         }

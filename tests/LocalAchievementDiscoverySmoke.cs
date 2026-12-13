@@ -45,6 +45,18 @@ static class LocalAchievementDiscoverySmoke {
             File.WriteAllText(Path.Combine(localGame,"SteamData","user_stats.ini"),"[Achievements]\nACH_DIRECT={ unlocked=true, time=1 }\n");
             var direct=new Game { Id="direct", Name="Direct", Location=localGame, Platform="Manual" };
             var directResult=LocalAchievementDiscovery.Find(new[] {direct},new LocalAchievementConfig()); Check(directResult.Automatic.Count==1 && directResult.Automatic[0].Config.StateFile.EndsWith("user_stats.ini"),"local SteamData file was not discovered without an app id");
+            string tenokeDir=Path.Combine(root,"TenokeGame"), tenokeSettings=Path.Combine(tenokeDir,"steam_settings"), tenokeStats=Path.Combine(tenokeDir,"SteamData","user_stats.ini");
+            Directory.CreateDirectory(tenokeSettings); File.WriteAllText(Path.Combine(tenokeDir,"tenoke.ini"),"[Other]\nid=999\n[TENOKE]\nid = 876543 # game\n[ACHIEVEMENTS.q_Boss]\nhidden=0\n[ACHIEVEMENTS.q_Boss.name]\nenglish = \"Boss defeated\"\nbrazilian = \"Chefe vencido\"\n[ACHIEVEMENTS.q_Boss.desc]\nenglish = \"Victory\"\nbrazilian = \"Vitoria\"\n");
+            var tenoke=new Game { Id="tenoke",Name="Tenoke",Location=tenokeDir,Platform="Manual" };
+            var tenokeFound=LocalAchievementDiscovery.Find(new[] {tenoke},new LocalAchievementConfig());
+            Check(tenokeFound.Automatic.Count==1 && tenokeFound.Automatic[0].Config.AppId=="876543" && tenokeFound.Automatic[0].Config.StateFile==tenokeStats,"TENOKE missing-file discovery failed");
+            var tenokeConfig=new LocalAchievementConfig(); tenokeConfig.Games[tenoke.Id]=tenokeFound.Automatic[0].Config; var tenokeMonitor=new LocalAchievementMonitor();
+            Check(tenokeMonitor.Poll(tenokeConfig,new Dictionary<string,string>()).Count==0,"TENOKE initial baseline notified");
+            Directory.CreateDirectory(Path.GetDirectoryName(tenokeStats)); File.WriteAllText(tenokeStats,"[ACHIEVEMENTS]\n\"q_Boss\" = {unlocked = true, time = 1762620000}\n[STATS]\n\"kills\" = 12\n");
+            var tenokeNotice=tenokeMonitor.Poll(tenokeConfig,new Dictionary<string,string>()); Check(tenokeNotice.Count==1 && tenokeNotice[0].Name=="Chefe vencido","TENOKE unlock was not notified");
+            var tenokeView=LocalAchievements.ReadView(tenokeConfig.Games[tenoke.Id]); Check(tenokeView.Items.Count==1 && tenokeView.Items[0].Description=="Vitoria", "TENOKE localized description missing");
+            var tenokeEntries=LocalAchievements.ReadUnlocked(tenokeConfig.Games[tenoke.Id]); Check(tenokeEntries.Count==1 && ((Dictionary<string,object>)tenokeEntries[0]).ContainsKey("unlockTimeUtc"),"TENOKE unlock time missing");
+            tenokeFound=LocalAchievementDiscovery.Find(new[] {tenoke},new LocalAchievementConfig()); Check(tenokeFound.Automatic.Count==1 && tenokeFound.Automatic[0].Config.StateFile==tenokeStats,"TENOKE existing progress not discovered");
             var second=new Game { Id="shortcut-2",Name="Other shortcut",Location=gameDir,Platform="Manual" };
             result=LocalAchievementDiscovery.Find(new[] {game,second},new LocalAchievementConfig()); Check(result.Automatic.Count==0 && result.Ambiguous.Count==2,"shared file not marked ambiguous");
             string codex=Path.Combine(root,"Documents","Steam","CODEX","2499860"); Directory.CreateDirectory(codex); File.WriteAllText(Path.Combine(codex,"achievements.ini"),"[ACH_1]\nAchieved=0\n");

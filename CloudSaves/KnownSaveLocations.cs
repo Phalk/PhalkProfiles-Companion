@@ -14,7 +14,12 @@ public static class KnownSaveLocations {
         if(entries!=null) foreach(var item in entries) {
             if(DateTime.UtcNow>deadline||budget<=0||result.Count>=150)break;
             var obj=item as JObject; if(obj==null||!Applicable(obj,store))continue;
-            Add((string)obj["path"], "Catálogo Ludusavi", roots, result, seen, deadline, ref budget);
+            Add((string)obj["path"], "Catálogo de saves", roots, result, seen, deadline, ref budget);
+        }
+        var emulator=response["emulator_paths"] as JArray;
+        if(emulator!=null) foreach(var item in emulator) {
+            if(DateTime.UtcNow>deadline||budget<=0||result.Count>=150)break;
+            var obj=item as JObject; if(obj!=null&&Applicable(obj,null)) Add((string)obj["path"], "Manifesto de emuladores", roots, result, seen, deadline, ref budget);
         }
         var community=response["community_paths"] as JArray;
         if(community!=null)foreach(var item in community) {
