@@ -111,12 +111,14 @@ namespace PhalkProfilesStandalone
         public static LocalDiscoveryResult Find(IEnumerable<Game> games,LocalAchievementConfig existing) {
             var all=new List<LocalDiscoveryOption>();
             var reserved=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach(var configured in existing.Games.Values.Where(v=>v!=null)) {
+            var detected = games.Where(g=>g!=null&&!String.IsNullOrWhiteSpace(g.Id)).GroupBy(g=>g.Id,StringComparer.OrdinalIgnoreCase).Select(g=>g.First()).ToList();
+            var ids = new HashSet<string>(detected.Select(g=>g.Id),StringComparer.OrdinalIgnoreCase);
+            foreach(var configured in existing.Games.Where(p=>ids.Contains(p.Key)&&p.Value!=null).Select(p=>p.Value)) {
                 if(!String.IsNullOrWhiteSpace(configured.AppId)) reserved.Add("app:"+configured.AppId);
                 if(!String.IsNullOrWhiteSpace(configured.StateFile)) reserved.Add(configured.StateFile);
                 else foreach(var file in LocalAchievements.ProgressFiles(configured.AppId)) reserved.Add(file);
             }
-            foreach(var game in games.Where(g=>g!=null&&!String.IsNullOrWhiteSpace(g.Id)).GroupBy(g=>g.Id,StringComparer.OrdinalIgnoreCase).Select(g=>g.First())) {
+            foreach(var game in detected) {
                 LocalAchievementGame current;
                 if(existing.Games.TryGetValue(game.Id,out current) && !LocalAchievements.IsUnconfigured(current) && !(current.AutoDiscovered && ((String.IsNullOrWhiteSpace(current.StateFile) && LocalAchievements.ProgressFiles(current.AppId).Count>1) || (!String.IsNullOrWhiteSpace(current.StateFile) && !File.Exists(current.StateFile) && LocalAchievements.ProgressFiles(current.AppId).Count>0)))) continue;
                 try { Scan(game,all); } catch(ArgumentException) { } catch(NotSupportedException) { } catch(PathTooLongException) { }

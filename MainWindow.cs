@@ -290,7 +290,7 @@ namespace PhalkProfilesStandalone
             body.Controls.Add(card);
         }
         sealed class LocalAchievementChoice {
-            public string Id, Name; public LocalAchievementGame Config;
+            public string Id, Name; public LocalAchievementGame Config; public Game Game;
             public override string ToString() { return Name; }
         }
         void BuildLocalAchievements()
@@ -305,16 +305,25 @@ namespace PhalkProfilesStandalone
             var summary = new Label { Dock = DockStyle.Bottom, Height = 35, ForeColor = AppTheme.Muted, TextAlign = ContentAlignment.MiddleLeft };
             var list = new ListView { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, HideSelection = false, BackColor = AppTheme.Surface, ForeColor = AppTheme.Text, BorderStyle = BorderStyle.FixedSingle };
             list.Columns.Add(Localization.T("Conquista"), 220); list.Columns.Add(Localization.T("Estado"), 135); list.Columns.Add(Localization.T("Desbloqueada em"), 145); list.Columns.Add(Localization.T("Descrição"), 440);
+            var images = new ImageList { ImageSize = new Size(32, 32), ColorDepth = ColorDepth.Depth32Bit }; list.SmallImageList = images; var imageHandle = images.Handle;
+            body.Disposed += delegate { images.Dispose(); };
             LocalAchievementViewData data = null; int generation = 0; bool loading = false, suppress = false; string lastVersion = null, settingsVersion = null;
             Action render = delegate {
                 if (list.IsDisposed) return;
-                list.BeginUpdate(); list.Items.Clear();
+                list.BeginUpdate(); list.Items.Clear(); images.Images.Clear();
+                var choice = games.SelectedItem as LocalAchievementChoice;
+                using (var icon = AchievementGameIcon.Load(choice == null ? null : choice.Game)) {
+                    foreach (var tier in new double?[] { null, 100, 30, 10 }) {
+                        using (var tinted = AchievementGameIcon.Tint(icon, AchievementGameIcon.ColorFor(tier, tier.HasValue), 32)) images.Images.Add(tinted);
+                    }
+                }
                 if (data != null) foreach (var item in data.Items.OrderByDescending(x => x.Unlocked == true).ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase)) {
                     if (filter.SelectedIndex == 1 && item.Unlocked != true || filter.SelectedIndex == 2 && item.Unlocked != false || filter.SelectedIndex == 3 && item.Unlocked != null) continue;
                     string state = item.Unlocked == true ? Localization.T("Desbloqueada") : item.Unlocked == false ? Localization.T("Bloqueada") : Localization.T("Não informado");
                     string name = item.Name + (item.HasDefinition ? "" : "  " + Localization.T("(sem definição)"));
                     var row = new ListViewItem(new[] { name, state, item.UnlockTimeUtc.HasValue ? item.UnlockTimeUtc.Value.ToLocalTime().ToString("g") : "—", item.Description ?? "" });
-                    if (item.Unlocked == true) row.ForeColor = AppTheme.Accent; list.Items.Add(row);
+                    row.ImageIndex = item.Unlocked != true ? 0 : AchievementGameIcon.Tier(item.Percentage);
+                    if (item.Unlocked == true) row.ForeColor = AchievementGameIcon.ColorFor(item.Percentage, true); list.Items.Add(row);
                 }
                 if (data != null) summary.Text = Localization.Format("{0} exibida(s) • {1} desbloqueada(s) • {2} com estado não informado", "{0} shown • {1} unlocked • {2} with unknown state", list.Items.Count, data.Items.Count(x => x.Unlocked == true), data.Items.Count(x => x.Unlocked == null));
                 list.EndUpdate();
@@ -340,13 +349,16 @@ namespace PhalkProfilesStandalone
                 string previous = games.SelectedItem is LocalAchievementChoice ? ((LocalAchievementChoice)games.SelectedItem).Id : null;
                 try {
                     string before = LocalAchievements.SettingsVersion(); var config = app.LocalAchievementSettings(); string after = LocalAchievements.SettingsVersion(); settingsVersion = before == after ? after : null; var names = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-                    try { foreach (var game in app.GamesForDisplay()) names[game.Id] = game.Name; } catch { }
+                    var detected = new Dictionary<string, Game>(StringComparer.OrdinalIgnoreCase);
+                    try { foreach (var game in app.GamesForDisplay()) { names[game.Id] = game.Name; detected[game.Id] = game; } } catch { }
+                    config = LocalAchievements.UniqueSources(config, names.Keys);
                     var choices = new List<LocalAchievementChoice>();
                     foreach (var pair in config.Games) {
                         if (LocalAchievements.IsUnconfigured(pair.Value)) continue;
                         string name; if (!names.TryGetValue(pair.Key, out name)) name = pair.Value.Name;
                         if (String.IsNullOrWhiteSpace(name)) name = String.IsNullOrWhiteSpace(pair.Value.AppId) ? pair.Key : pair.Value.AppId;
-                        choices.Add(new LocalAchievementChoice { Id=pair.Key, Name=name, Config=pair.Value });
+                        Game game; detected.TryGetValue(pair.Key, out game);
+                        choices.Add(new LocalAchievementChoice { Id=pair.Key, Name=name, Config=pair.Value, Game=game });
                     }
                     suppress = true; games.Items.Clear(); foreach (var choice in choices.OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase)) games.Items.Add(choice);
                     int index = -1; for (int i=0;i<games.Items.Count;i++) if (((LocalAchievementChoice)games.Items[i]).Id == previous) index=i;

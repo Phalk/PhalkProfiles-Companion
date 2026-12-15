@@ -19,6 +19,9 @@ static class LocalAchievementDiscoverySmoke {
             var game=new Game { Id="shortcut-1",Name="Example",Location=gameDir,Platform="Manual" };
             var result=LocalAchievementDiscovery.Find(new[] {game},new LocalAchievementConfig());
             Check(result.Automatic.Count==1 && result.Ambiguous.Count==0 && result.Automatic[0].Config.AppId=="2499860", "obvious RUNE game not identified automatically");
+            var stale = new LocalAchievementConfig(); stale.Games["old-shortcut"]=result.Automatic[0].Config;
+            var rediscovered=LocalAchievementDiscovery.Find(new[] {game},stale);
+            Check(rediscovered.Automatic.Count==1 && rediscovered.Ambiguous.Count==0,"stale shortcut blocked rediscovery");
             var stored=new LocalAchievementConfig(); stored.Games[game.Id]=new LocalAchievementGame { AppId="111", StateFile="manual" };
             result=LocalAchievementDiscovery.Find(new[] {game},stored); Check(result.Automatic.Count==0 && result.Ambiguous.Count==0,"manual configuration overwritten");
             var cleared=new LocalAchievementConfig(); cleared.Games[game.Id]=new LocalAchievementGame { AppId="", StateFile="", DefinitionsFile="", Name=game.Name };

@@ -59,6 +59,7 @@ namespace PhalkProfilesStandalone
         readonly Queue<LocalAchievementNotice> localNotices = new Queue<LocalAchievementNotice>();
         AchievementOverlay achievementOverlay;
         Dictionary<string, string> localGameNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, Game> localGames = new Dictionary<string, Game>(StringComparer.OrdinalIgnoreCase);
         DateTime nextGameNamesRefresh;
         bool scanningLocalAchievements;
         int localAchievementRevision;
@@ -207,12 +208,12 @@ namespace PhalkProfilesStandalone
             if (!discoveringLocalAchievements && DateTime.UtcNow >= nextLocalDiscovery) { nextLocalDiscovery = DateTime.UtcNow.AddMinutes(2); DiscoverLocalAchievementsInBackground(); }
             if (DateTime.UtcNow >= nextGameNamesRefresh) {
                 nextGameNamesRefresh = DateTime.UtcNow.AddSeconds(30);
-                try { var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); foreach (var game in ReadGames()) names[game.Id] = game.Name; localGameNames = names; } catch (Exception ex) { Log(ex); }
+                try { var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); var foundGames = new Dictionary<string, Game>(StringComparer.OrdinalIgnoreCase); foreach (var game in ReadGames()) { names[game.Id] = game.Name; foundGames[game.Id] = game; } localGameNames = names; localGames = foundGames; } catch (Exception ex) { Log(ex); }
             }
             scanningLocalAchievements = true; int revision = localAchievementRevision; var namesSnapshot = localGameNames;
             System.Threading.ThreadPool.QueueUserWorkItem(delegate {
                 List<LocalAchievementNotice> found = null;
-                try { found = localAchievementMonitor.Poll(LocalAchievements.Load(), namesSnapshot); } catch (Exception ex) { Log(ex); }
+                try { found = localAchievementMonitor.Poll(LocalAchievements.Load(), namesSnapshot, Log); } catch (Exception ex) { Log(ex); }
                 try { dispatcher.BeginInvoke((MethodInvoker)delegate {
                     scanningLocalAchievements = false;
                     if (exiting || revision != localAchievementRevision || found == null) return;
@@ -226,11 +227,12 @@ namespace PhalkProfilesStandalone
             if (exiting || localNotices.Count == 0) { localNoticeTimer.Stop(); return; }
             var notice = localNotices.Dequeue();
             if (achievementOverlay != null && !achievementOverlay.IsDisposed) achievementOverlay.Close();
-            achievementOverlay = new AchievementOverlay(notice.Game, notice.Name); achievementOverlay.Show();
+            Game game; localGames.TryGetValue(notice.GameId ?? "", out game);
+            achievementOverlay = new AchievementOverlay(notice.Game, notice.Name, AchievementGameIcon.Load(game), notice.Percentage); achievementOverlay.Show();
             localNoticeTimer.Start();
         }
         internal void TestAchievementNotification() {
-            if (localNotices.Count < 100) localNotices.Enqueue(new LocalAchievementNotice { Game = "Phalk Profiles", Name = Localization.T("Esta é uma conquista de teste") });
+            if (localNotices.Count < 100) localNotices.Enqueue(new LocalAchievementNotice { Game = "Phalk Profiles", Percentage = 5, Name = Localization.T("Esta é uma conquista de teste") });
             if (!localNoticeTimer.Enabled) ShowNextLocalAchievement();
         }
         internal bool SteamAchievementsEnabled { get { return steamAchievements; } }
@@ -572,11 +574,11 @@ namespace PhalkProfilesStandalone
                     lock (trackedLastPlayed) trackedLastPlayed.TryGetValue(gameId, out trackedLast);
                     var details = item;
                     foreach (var disk in diskShortcuts) { string diskId; if (disk.TryGetValue("appid", out diskId) && diskId == id) { details = disk; break; } }
-                    string executable, startDir; details.TryGetValue("Exe", out executable); details.TryGetValue("StartDir", out startDir);
+                    string executable, startDir, icon; details.TryGetValue("Exe", out executable); details.TryGetValue("StartDir", out startDir); details.TryGetValue("icon", out icon);
                     executable = (executable ?? "").Trim().Trim('"'); startDir = (startDir ?? "").Trim().Trim('"');
                     string location = Path.IsPathRooted(startDir) && Directory.Exists(startDir) ? startDir : null;
                     if (location == null && Path.IsPathRooted(executable)) location = Path.GetDirectoryName(executable);
-                    games.Add(new Game { Id = gameId, Name = name, Location = location, Executable = executable, Seconds = Math.Max(minutes * 60, tracked), LastPlayed = Math.Max(unix, trackedLast) });
+                    games.Add(new Game { Id = gameId, Name = name, Location = location, Executable = executable, IconPath = (icon ?? "").Trim().Trim('"'), Seconds = Math.Max(minutes * 60, tracked), LastPlayed = Math.Max(unix, trackedLast) });
                 }
             }
             // Installed libraries exist independently of a signed-in Steam account.
@@ -844,7 +846,7 @@ namespace PhalkProfilesStandalone
             try
             {
                 var games = ReadGames(); var changed = new List<Game>();
-                LocalAchievementConfig localAchievements = LocalAchievements.Load();
+                LocalAchievementConfig localAchievements = LocalAchievements.UniqueSources(LocalAchievements.Load(), games.Select(g => g.Id).ToArray());
                 bool includeAchievements = steamAchievements;
                 bool includeGog = gogAchievements;
                 string steamRoot = includeAchievements ? SteamPath() : null;
@@ -888,7 +890,7 @@ namespace PhalkProfilesStandalone
             try { string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PhalkProfilesStandalone"); Directory.CreateDirectory(folder); File.AppendAllText(Path.Combine(folder, "app.log"), DateTime.Now.ToString("s") + " " + ex.GetType().Name + ": " + ex.Message + Environment.NewLine); } catch { }
         }
     }
-    sealed class Game { public string Id, Name, Platform, Location, Executable, SourceId; public long Seconds, LastPlayed; public string Fingerprint { get { return Seconds + ":" + LastPlayed; } } }
+    sealed class Game { public string Id, Name, Platform, Location, Executable, SourceId, IconPath; public long Seconds, LastPlayed; public string Fingerprint { get { return Seconds + ":" + LastPlayed; } } }
     static class TextVdf
     {
         public static string SetAppPlaytime(string text, string appid, long minutes)

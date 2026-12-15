@@ -53,6 +53,59 @@ static class LocalAchievementMonitorSmoke
                 File.WriteAllText(autoFile,"[a]\nAchieved=1\nUnlockTime=30\n"); File.SetLastWriteTimeUtc(autoFile,DateTime.UtcNow.AddSeconds(++serial));
                 notice=monitor.Poll(config,names); Check(notice.Count==1 && notice[0].Game=="Auto RUNE", "automatic RUNE path did not notify");
             } finally { Environment.SetEnvironmentVariable("PUBLIC",previousPublic); }
+            string aliasState = Path.Combine(root,"alias.json"), aliasDefs = Path.Combine(root,"alias-defs.json");
+            File.WriteAllText(aliasDefs, "[{\"name\":\"one\",\"displayName\":\"Rare win\",\"unlock_percentage\":7.5}]");
+            File.WriteAllText(aliasState, "{}");
+            var aliases = new LocalAchievementConfig();
+            aliases.Games["old"] = new LocalAchievementGame { StateFile=aliasState, DefinitionsFile=aliasDefs, Name="Old shortcut" };
+            aliases.Games["current"] = new LocalAchievementGame { StateFile=Path.Combine(root,".", "alias.json"), DefinitionsFile=aliasDefs, Name="Current shortcut", AutoDiscovered=true };
+            var active = new Dictionary<string,string> { {"current","Current shortcut"} };
+            var unique = LocalAchievements.UniqueSources(aliases,active.Keys);
+            Check(unique.Games.Count==1 && unique.Games.ContainsKey("current"),"old shortcut won over currently detected shortcut");
+            var aliasMonitor = new LocalAchievementMonitor();
+            Check(aliasMonitor.Poll(aliases,active).Count==0,"alias baseline notified");
+            File.WriteAllText(aliasState,"{\"one\":{\"earned\":true}}");
+            File.SetLastWriteTimeUtc(aliasState,DateTime.UtcNow.AddSeconds(++serial));
+            var aliasNotice = aliasMonitor.Poll(aliases,active);
+            Check(aliasNotice.Count==1 && aliasNotice[0].GameId=="current" && aliasNotice[0].Percentage==7.5,"duplicate alias notice or rarity lost");
+            Check(LocalAchievements.ReadView(unique.Games["current"]).Items[0].Percentage==7.5,"rarity missing from list");
+            File.WriteAllText(aliasDefs,"[{\"name\":\"one\",\"displayName\":\"Rare win\"},{\"name\":\"two\",\"displayName\":\"Next win\"},{\"name\":\"three\",\"displayName\":\"Third win\"}]");
+            File.SetLastWriteTimeUtc(aliasDefs,DateTime.UtcNow.AddSeconds(++serial));
+            active.Clear(); active["old"]="Old shortcut";
+            File.WriteAllText(aliasState,"{\"one\":{\"earned\":true},\"two\":{\"earned\":true}}");
+            File.SetLastWriteTimeUtc(aliasState,DateTime.UtcNow.AddSeconds(++serial));
+            aliasNotice=aliasMonitor.Poll(aliases,active);
+            Check(aliasNotice.Count==1 && aliasNotice[0].GameId=="old" && aliasNotice[0].Name=="Next win","shortcut selection change swallowed an unlock");
+            aliases.Games.Remove("old"); active.Clear(); active["current"]="Current shortcut";
+            File.WriteAllText(aliasState,"{\"one\":{\"earned\":true},\"two\":{\"earned\":true},\"three\":{\"earned\":true}}");
+            File.SetLastWriteTimeUtc(aliasState,DateTime.UtcNow.AddSeconds(++serial));
+            aliasNotice=aliasMonitor.Poll(aliases,active);
+            Check(aliasNotice.Count==1 && aliasNotice[0].GameId=="current" && aliasNotice[0].Name=="Third win","shortcut replacement swallowed an unlock");
+            Check(aliasMonitor.Poll(aliases,active).Count==0,"shortcut replacement replayed unlocks");
+            string otherState = Path.Combine(root,"other-alias.json");
+            aliases.Games["other"] = new LocalAchievementGame { StateFile=otherState, DefinitionsFile=aliasDefs, Name="Separate progress" };
+            Check(LocalAchievements.UniqueSources(aliases,active.Keys).Games.Count==2,"different progress files were merged");
+            File.WriteAllText(otherState,"{\"one\":{\"earned\":true}}");
+            Check(aliasMonitor.Poll(aliases,active).Count==0,"separate progress did not establish its own baseline");
+            File.WriteAllText(otherState,"{\"one\":{\"earned\":true},\"two\":{\"earned\":true}}");
+            File.SetLastWriteTimeUtc(otherState,DateTime.UtcNow.AddSeconds(++serial));
+            aliasNotice=aliasMonitor.Poll(aliases,active);
+            Check(aliasNotice.Count==1 && aliasNotice[0].GameId=="other" && aliasNotice[0].Name=="Next win","separate progress inherited another game's baseline");
+            try {
+                Environment.SetEnvironmentVariable("PUBLIC",root);
+                string pendingDir=Path.Combine(root,"Documents","Steam","RUNE","4294967294"); Directory.CreateDirectory(pendingDir);
+                string pendingFile=Path.Combine(pendingDir,"achievements.ini");
+                var pending=new LocalAchievementConfig();
+                pending.Games["pending"]=new LocalAchievementGame { AppId="4294967294", DefinitionsFile=definitions, AutoDiscovered=true };
+                var pendingMonitor=new LocalAchievementMonitor();
+                Check(pendingMonitor.Poll(pending,null).Count==0,"pending source notified before creation");
+                File.WriteAllText(pendingFile,"[a]\nAchieved=1\nUnlockTime=30\n");
+                pending.Games["resolved"]=new LocalAchievementGame { AppId="4294967294", StateFile=pendingFile, DefinitionsFile=definitions };
+                var pendingNames=new Dictionary<string,string>{{"resolved","Resolved game"}};
+                var pendingNotice=pendingMonitor.Poll(pending,pendingNames);
+                Check(pendingNotice.Count==1 && pendingNotice[0].GameId=="resolved" && pendingNotice[0].Name=="First","first automatic unlock swallowed when source resolved");
+                Check(pendingMonitor.Poll(pending,pendingNames).Count==0,"resolved source replayed first unlock");
+            } finally { Environment.SetEnvironmentVariable("PUBLIC",previousPublic); }
             Console.WriteLine("Local unlock baseline, change detection, retry, disabled notifications and new files passed.");
         } finally { Directory.Delete(root,true); }
     }

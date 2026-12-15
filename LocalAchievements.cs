@@ -17,8 +17,8 @@ namespace PhalkProfilesStandalone
         public Dictionary<string, LocalAchievementGame> Games = new Dictionary<string, LocalAchievementGame>();
     }
     sealed class LocalAchievementGame { public string AppId, StateFile, DefinitionsFile, Name; public bool AutoDiscovered; }
-    sealed class LocalObservedAchievement { public bool Unlocked; public string Name; }
-    sealed class LocalAchievementViewItem { public string Id, Name, Description; public bool? Unlocked; public DateTime? UnlockTimeUtc; public bool HasDefinition; }
+    sealed class LocalObservedAchievement { public bool Unlocked; public string Name; public double? Percentage; }
+    sealed class LocalAchievementViewItem { public string Id, Name, Description; public bool? Unlocked; public DateTime? UnlockTimeUtc; public bool HasDefinition; public double? Percentage; }
     sealed class LocalAchievementViewData { public List<LocalAchievementViewItem> Items = new List<LocalAchievementViewItem>(); public List<string> ProgressFiles = new List<string>(); public bool MissingDefinitions, Ambiguous; }
     static class LocalAchievements {
         static readonly string Settings = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PhalkProfilesStandalone", "local-achievements.json");
@@ -69,6 +69,32 @@ namespace PhalkProfilesStandalone
         public static List<string> ProgressFiles(string appId) {
             return Candidates(new LocalAchievementGame { AppId = appId }).Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
+        static string NormalizedPath(string path) {
+            if (String.IsNullOrWhiteSpace(path)) return "";
+            try { return Path.GetFullPath(path); } catch (ArgumentException) { return path; } catch (NotSupportedException) { return path; } catch (PathTooLongException) { return path; }
+        }
+        internal static string SourceIdentity(LocalAchievementGame game, string id) {
+            if (!String.IsNullOrWhiteSpace(game.StateFile)) return "file:" + NormalizedPath(game.StateFile);
+            var files = ProgressFiles(game.AppId);
+            if (files.Count == 1) return "file:" + NormalizedPath(files[0]);
+            return AppSourceIdentity(game) ?? "id:" + id;
+        }
+        internal static string AppSourceIdentity(LocalAchievementGame game) {
+            return String.IsNullOrWhiteSpace(game.AppId) ? null : "app:" + game.AppId.Trim() + "|" + NormalizedPath(game.DefinitionsFile);
+        }
+        internal static LocalAchievementConfig UniqueSources(LocalAchievementConfig config, ICollection<string> detectedIds) {
+            var result = new LocalAchievementConfig { Enabled = config.Enabled, NotificationsEnabled = config.NotificationsEnabled };
+            var detected = new HashSet<string>(detectedIds ?? new string[0], StringComparer.OrdinalIgnoreCase);
+            foreach (var group in config.Games.Where(p => !IsUnconfigured(p.Value)).GroupBy(p => SourceIdentity(p.Value, p.Key), StringComparer.OrdinalIgnoreCase)) {
+                var selected = group.OrderByDescending(p => detected.Contains(p.Key)).ThenBy(p => p.Value.AutoDiscovered).ThenByDescending(p => !String.IsNullOrWhiteSpace(p.Value.DefinitionsFile) && File.Exists(p.Value.DefinitionsFile)).ThenBy(p => p.Key, StringComparer.OrdinalIgnoreCase).First();
+                result.Games[selected.Key] = selected.Value;
+            }
+            return result;
+        }
+        static double? Percentage(Dictionary<string,object> definition) {
+            object value;
+            return definition != null && definition.TryGetValue("globalPercentUnlocked", out value) ? (double?)Convert.ToDouble(value, CultureInfo.InvariantCulture) : null;
+        }
         public static LocalAchievementViewData ReadView(LocalAchievementGame game) {
             var result = new LocalAchievementViewData();
             result.Ambiguous = game.AutoDiscovered && String.IsNullOrWhiteSpace(game.StateFile) && ProgressFiles(game.AppId).Count > 1;
@@ -79,7 +105,7 @@ namespace PhalkProfilesStandalone
             foreach (string id in ids) {
                 Dictionary<string, object> definition; LocalObservedAchievement state; State unlockedState;
                 bool known = definitions.TryGetValue(id, out definition), hasState = observed.TryGetValue(id, out state);
-                var item = new LocalAchievementViewItem { Id=id, Name=known ? Convert.ToString(definition["name"]) : id, Description=known ? Convert.ToString(definition["description"]) : "", HasDefinition=known, Unlocked=hasState ? (bool?)state.Unlocked : null };
+                var item = new LocalAchievementViewItem { Id=id, Name=known ? Convert.ToString(definition["name"]) : id, Description=known ? Convert.ToString(definition["description"]) : "", HasDefinition=known, Percentage=Percentage(definition), Unlocked=hasState ? (bool?)state.Unlocked : null };
                 if (hasState && state.Unlocked && unlocked.TryGetValue(id, out unlockedState) && unlockedState.Time > 0 && unlockedState.Time < 253402300800L)
                     item.UnlockTimeUtc = new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc).AddSeconds(unlockedState.Time);
                 result.Items.Add(item);
@@ -102,7 +128,7 @@ namespace PhalkProfilesStandalone
         sealed class State { public string Id; public long Time; }
         static long Number(string value) { long n; return Int64.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out n) ? n : 0; }
         static bool True(string s) { return String.Equals(s,"true",StringComparison.OrdinalIgnoreCase) || s == "1"; }
-        static string Field(JToken t, params string[] names) { var o = t as JObject; if (o == null) return null; foreach (string n in names) { JToken v; if (o.TryGetValue(n, StringComparison.OrdinalIgnoreCase, out v) && v.Type != JTokenType.Null) return v.ToString(); } return null; }
+        static string Field(JToken t, params string[] names) { var o = t as JObject; if (o == null) return null; foreach (string n in names) { JToken v; if (o.TryGetValue(n, StringComparison.OrdinalIgnoreCase, out v) && v.Type != JTokenType.Null) return v.Type == JTokenType.Float || v.Type == JTokenType.Integer ? Convert.ToString(((JValue)v).Value, CultureInfo.InvariantCulture) : v.ToString(); } return null; }
         static Dictionary<string, State> Parse(string file) {
             var found = new Dictionary<string, State>(StringComparer.OrdinalIgnoreCase); string content = SharedRead(file);
             if (Path.GetExtension(file).Equals(".json", StringComparison.OrdinalIgnoreCase)) {
@@ -181,6 +207,9 @@ namespace PhalkProfilesStandalone
                 string id = Field(x,"name","apiname","id"), name = Localized(x,"displayName") ?? Localized(x,"display_name") ?? Localized(x,"title"), description = Localized(x,"description");
                 if (String.IsNullOrWhiteSpace(id) || String.IsNullOrWhiteSpace(name)) continue;
                 result[id] = new Dictionary<string,object> { { "id",id }, { "name",name }, { "description",description ?? "" }, { "unlocked",true } };
+                double percent;
+                if (Double.TryParse(Field(x,"unlock_percentage","globalPercentUnlocked","percent","percentage"), NumberStyles.Float, CultureInfo.InvariantCulture, out percent) && percent >= 0 && percent <= 100)
+                    result[id]["globalPercentUnlocked"] = percent;
             }
             return result;
         }
@@ -233,7 +262,7 @@ namespace PhalkProfilesStandalone
                 foreach (var pair in Parse(file)) values[pair.Key] = true;
             }
             var result = new Dictionary<string,LocalObservedAchievement>(StringComparer.OrdinalIgnoreCase);
-            foreach (var pair in values) { Dictionary<string,object> definition; result[pair.Key] = new LocalObservedAchievement { Unlocked = pair.Value, Name = definitions.TryGetValue(pair.Key, out definition) ? Convert.ToString(definition["name"]) : null }; }
+            foreach (var pair in values) { Dictionary<string,object> definition; result[pair.Key] = new LocalObservedAchievement { Unlocked = pair.Value, Name = definitions.TryGetValue(pair.Key, out definition) ? Convert.ToString(definition["name"]) : null, Percentage = Percentage(definition) }; }
             return result;
         }
     }
