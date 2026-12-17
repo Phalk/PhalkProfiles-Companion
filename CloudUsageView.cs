@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -14,18 +14,19 @@ namespace PhalkProfilesStandalone
         bool loading, refreshPending;
         public CloudUsageView(SaveManager manager)
         {
-            this.manager = manager; Height = 87; Dock = DockStyle.Top; Padding = new Padding(14, 8, 14, 8); BackColor = AppTheme.Surface; Tag = "save-card";
-            var title = AppTheme.Label("Armazenamento Phalk Cloud", 10, AppTheme.Text, true); title.Location = new Point(14, 7);
-            detail.Location = new Point(14, 34); detail.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right; detail.Width = 470;
-            progress.Location = new Point(14, 62); progress.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right; progress.Width = 470;
-            refresh = AppTheme.Button("Atualizar"); refresh.Anchor = AnchorStyles.Top | AnchorStyles.Right; refresh.Location = new Point(Width - 120, 17); refresh.Click += async delegate { await RefreshUsage(); };
-            Controls.Add(title); Controls.Add(detail); Controls.Add(progress); Controls.Add(refresh);
+            this.manager = manager; Height = 87; Dock = DockStyle.Top; Padding = new Padding(18, 8, 18, 8); BackColor = AppTheme.Surface; Tag = "save-card";
+            var title = AppTheme.Label("Armazenamento Phalk Cloud", 10, AppTheme.Text, true); title.Location = new Point(18, 7);
+            detail.Location = new Point(18, 34); detail.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right; detail.Width = 470;
+            progress.Location = new Point(18, 62); progress.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right; progress.Width = 470;
+            refresh = AppTheme.Button(Localization.Format("Atualizar armazenamento", "Refresh storage")); refresh.Click += async delegate { await RefreshUsage(); };
+            Controls.Add(title); Controls.Add(detail); Controls.Add(progress);
             manager.CloudChanged += OnCloudChanged;
             Disposed += delegate { manager.CloudChanged -= OnCloudChanged; };
-            Resize += delegate { detail.Width = Math.Max(80, Width - 160); progress.Width = Math.Max(80, Width - 160); refresh.Left = Math.Max(0, Width - refresh.Width - 14); };
+            Resize += delegate { detail.Width = Math.Max(80, Width - 36); progress.Width = Math.Max(80, Width - 36); };
             detail.Text = Localization.T("Carregando armazenamento...");
             ShownOnce();
         }
+        public Button RefreshButton { get { return refresh; } }
         async void ShownOnce() { await RefreshUsage(); }
         void OnCloudChanged(object sender, EventArgs args) { if (!IsDisposed && IsHandleCreated) try { BeginInvoke((MethodInvoker)(async delegate { await RefreshUsage(); })); } catch (InvalidOperationException) { } }
         public async Task RefreshUsage()

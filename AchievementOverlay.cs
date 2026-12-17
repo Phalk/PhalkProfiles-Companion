@@ -31,10 +31,13 @@ namespace PhalkProfilesStandalone
             try {
                 string extension = Path.GetExtension(path);
                 if (extension.Equals(".ico", StringComparison.OrdinalIgnoreCase)) {
-                    using (var icon = new Icon(path, 64, 64)) return icon.ToBitmap();
+                    using (var icon = new Icon(path, 128, 128)) return icon.ToBitmap();
                 }
                 if (extension.Equals(".exe", StringComparison.OrdinalIgnoreCase) || extension.Equals(".dll", StringComparison.OrdinalIgnoreCase)) {
-                    using (var icon = Icon.ExtractAssociatedIcon(path)) return icon == null ? null : icon.ToBitmap();
+                    using (var extracted = Icon.ExtractAssociatedIcon(path)) {
+                        if (extracted == null) return null;
+                        using (var icon = new Icon(extracted, new Size(128, 128))) return icon.ToBitmap();
+                    }
                 }
                 using (var image = Image.FromFile(path)) return new Bitmap(image);
             } catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is ExternalException || ex is OutOfMemoryException) { return null; }
@@ -74,6 +77,17 @@ namespace PhalkProfilesStandalone
             }
             return output;
         }
+        public static Bitmap Resize(Image source, int size) {
+            var output = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+            using (var graphics = Graphics.FromImage(output)) {
+                graphics.Clear(Color.Transparent); graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                graphics.SmoothingMode = SmoothingMode.HighQuality; graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                float scale = Math.Min((float)size / source.Width, (float)size / source.Height);
+                int w = Math.Max(1, (int)Math.Round(source.Width * scale)), h = Math.Max(1, (int)Math.Round(source.Height * scale));
+                graphics.DrawImage(source, new Rectangle((size - w) / 2, (size - h) / 2, w, h));
+            }
+            return output;
+        }
     }
 
     // A separate, non-activating window works without the Explorer notification area.
@@ -98,10 +112,10 @@ namespace PhalkProfilesStandalone
         {
             this.game = game ?? ""; this.achievement = achievement ?? "";
             achievementColor = AchievementGameIcon.ColorFor(percentage, true);
-            if (icon != null) using (icon) gameIcon = AchievementGameIcon.Tint(icon, achievementColor, 52);
+            if (icon != null) using (icon) gameIcon = AchievementGameIcon.Resize(icon, 72);
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true;
-            StartPosition = FormStartPosition.Manual; ClientSize = new Size(400, 112);
-            BackColor = Color.FromArgb(20, 28, 39); DoubleBuffered = true;
+            StartPosition = FormStartPosition.Manual; ClientSize = new Size(440, 124);
+            BackColor = Color.FromArgb(250, 252, 251); DoubleBuffered = true;
             var foreground = GetForegroundWindow();
             var area = (foreground == IntPtr.Zero ? Screen.PrimaryScreen : Screen.FromHandle(foreground)).Bounds;
             Location = new Point(area.Right - Width - 28, area.Bottom - Height - 36);
@@ -114,7 +128,11 @@ namespace PhalkProfilesStandalone
             lifetime.Tick += FadeNotice; lifetime.Start();
             if (action != null) { Cursor = Cursors.Hand; Click += delegate { Close(); action(); }; }
             var area = Screen.FromPoint(Location).Bounds;
-            if (compactNotice) ClientSize = new Size(400, 68);
+            int width = compactNotice ? 420 : 440, messageHeight;
+            using (var messageFont = new Font("Segoe UI", 9)) messageHeight = TextRenderer.MeasureText(noticeMessage, messageFont, new Size(width - 40, 500), TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl).Height;
+            int height = compactNotice ? Math.Max(68, 8 + 20 + 4 + messageHeight + 10) : 13 + 22 + 5 + messageHeight + (action == null ? 14 : 52);
+            height = Math.Min(height, Math.Max(110, area.Height - 40));
+            ClientSize = new Size(width, height);
             Location = new Point(area.Right - Width - 28, area.Bottom - Height - 36);
         }
         void CloseAfterLifetime(object sender, EventArgs e) { Close(); }
@@ -138,11 +156,10 @@ namespace PhalkProfilesStandalone
         }
         protected override void OnPaint(PaintEventArgs e)
         {
-            base.OnPaint(e); var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var border = new Pen(Color.FromArgb(66, 87, 100))) g.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
-            using (var accent = new SolidBrush(isNotice ? Color.FromArgb(104, 220, 194) : achievementColor)) {
+            base.OnPaint(e); var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+            using (var border = new Pen(Color.FromArgb(199, 203, 200))) g.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
+            using (var accent = new SolidBrush(isNotice ? Color.FromArgb(231, 0, 20) : achievementColor)) {
                 g.FillRectangle(accent, 0, 0, 4, Height);
-                if (!compactNotice && (isNotice || gameIcon == null)) using (var circle = new SolidBrush(Color.FromArgb(35, 73, 72))) g.FillEllipse(circle, 19, 29, 52, 52);
             }
             using (var iconFont = new Font("Segoe UI Symbol", 22, FontStyle.Regular))
             using (var titleFont = new Font("Segoe UI", 9, FontStyle.Bold))
@@ -150,20 +167,25 @@ namespace PhalkProfilesStandalone
             using (var gameFont = new Font("Segoe UI", 9)) {
                 if (isNotice) {
                     if (compactNotice) {
-                        TextRenderer.DrawText(g, noticeTitle, titleFont, new Rectangle(17, 9, Width - 32, 20), Color.FromArgb(104, 220, 194), TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
-                        TextRenderer.DrawText(g, noticeMessage, gameFont, new Rectangle(17, 32, Width - 32, 28), Color.FromArgb(240, 245, 249), TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+                        TextRenderer.DrawText(g, noticeTitle, titleFont, new Rectangle(17, 9, Width - 32, 20), Color.FromArgb(201, 0, 17), TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+                        TextRenderer.DrawText(g, noticeMessage, gameFont, new Rectangle(17, 32, Width - 32, Height - 40), Color.FromArgb(48, 58, 52), TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis);
                         return;
                     }
-                    TextRenderer.DrawText(g, "●", titleFont, new Rectangle(19, 29, 52, 52), Color.FromArgb(104, 220, 194), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-                    TextRenderer.DrawText(g, noticeTitle, titleFont, new Rectangle(84, 13, 300, 22), Color.FromArgb(104, 220, 194), TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
-                    TextRenderer.DrawText(g, noticeMessage, gameFont, new Rectangle(84, 37, 300, 62), Color.FromArgb(240, 245, 249), TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis);
+                    TextRenderer.DrawText(g, noticeTitle, titleFont, new Rectangle(20, 13, Width - 40, 22), Color.FromArgb(201, 0, 17), TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+                    int messageBottom = noticeAction == null ? Height - 12 : Height - 50;
+                    TextRenderer.DrawText(g, noticeMessage, gameFont, new Rectangle(20, 40, Width - 40, Math.Max(20, messageBottom - 40)), Color.FromArgb(48, 58, 52), TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis);
+                    if (noticeAction != null) {
+                        int buttonTop = Height - 40;
+                        using (var button = new SolidBrush(Color.FromArgb(231, 0, 20))) g.FillRectangle(button, 20, buttonTop, 210, 28);
+                        using (var buttonFont = new Font("Segoe UI", 9, FontStyle.Bold)) TextRenderer.DrawText(g, Localization.T("Revisar saves e continuar →"), buttonFont, new Rectangle(27, buttonTop + 1, 196, 26), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+                    }
                     return;
                 }
-                if (gameIcon != null) g.DrawImageUnscaled(gameIcon, 19, 29);
-                else TextRenderer.DrawText(g, "★", iconFont, new Rectangle(19, 29, 52, 52), achievementColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-                TextRenderer.DrawText(g, Localization.T("Conquista desbloqueada!"), titleFont, new Rectangle(84, 14, 300, 22), achievementColor, TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
-                TextRenderer.DrawText(g, achievement, nameFont, new Rectangle(84, 38, 300, 27), Color.FromArgb(240, 245, 249), TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
-                TextRenderer.DrawText(g, game, gameFont, new Rectangle(84, 70, 300, 23), Color.FromArgb(160, 175, 190), TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+                if (gameIcon != null) g.DrawImageUnscaled(gameIcon, 18, 26);
+                else TextRenderer.DrawText(g, "★", iconFont, new Rectangle(18, 26, 72, 72), achievementColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                TextRenderer.DrawText(g, Localization.T("Conquista desbloqueada!"), titleFont, new Rectangle(104, 17, Width - 122, 22), Color.FromArgb(201, 0, 17), TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+                TextRenderer.DrawText(g, achievement, nameFont, new Rectangle(104, 43, Width - 122, 30), Color.FromArgb(48, 58, 52), TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+                TextRenderer.DrawText(g, game, gameFont, new Rectangle(104, 80, Width - 122, 23), Color.FromArgb(102, 115, 108), TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
             }
         }
         protected override void Dispose(bool disposing) { if (disposing) { lifetime.Dispose(); if (gameIcon != null) gameIcon.Dispose(); } base.Dispose(disposing); }

@@ -18,7 +18,7 @@ namespace PhalkProfilesStandalone
             { "Saves já configurados para ", "Saves already configured for " }, { "Monitorando possíveis saves de ", "Monitoring possible saves for " },
             { "Analisando arquivos alterados de ", "Analyzing changed files for " }, { "Não foi possível iniciar a detecção: ", "Could not start detection: " },
             { "Erro na detecção: ", "Detection error: " }, { "Falha na sincronização: ", "Sync failed: " }, { "Falha ao ler os jogos: ", "Could not read games: " },
-            { "Saves e backups — ", "Saves & backups — " }, { "Revisar saves detectados — ", "Review detected saves — " },
+            { "Saves e backups — ", "Save backups — " }, { "Revisar saves detectados — ", "Review detected saves — " },
             { "Selecione um local válido para cada save.\n\n", "Select a valid location for every save.\n\n" },
             { "A restauração foi concluída, mas os novos locais não puderam ser salvos para futuros backups: ", "Restore completed, but the new locations could not be saved for future backups: " },
             { "Restauração concluída. As cópias de segurança ficam em ", "Restore complete. Safety copies are stored in " },
@@ -59,7 +59,6 @@ namespace PhalkProfilesStandalone
             Add("O overlay aparece sobre jogos em janela sem bordas (windowed fullscreen); não funciona em tela cheia exclusiva.", "The overlay appears over borderless windowed games (windowed fullscreen); it does not work in exclusive fullscreen.");
             Add("Notificar novas conquistas locais no Windows", "Show Windows notifications for new local achievements");
             Add("Conquista desbloqueada!", "Achievement unlocked!");
-            Add("Abrir página do save", "Open save page"); Add("Atualizar tamanho", "Refresh size"); Add("Abre a lista de Cloud Saves no site; entre na sua conta se necessário.", "Opens the Cloud Saves list on the website; sign in if needed.");
             Add("Tamanho dos saves: nenhum arquivo selecionado", "Save size: no files selected"); Add("Calculando tamanho dos saves...", "Calculating save size..."); Add("Não foi possível calcular o tamanho dos saves.", "Could not calculate save size.");
             Add("Remover backup deste jogo...", "Remove this game's backup..."); Add("Remover backup", "Remove backup"); Add("Este jogo não possui um backup configurado.", "This game has no configured backup.");
             Add("Backups", "Backups"); Add("Adicionar novo backup", "Add new backup"); Add("Configurar backup", "Configure backup"); Add("Não detectado", "Not detected");
@@ -82,7 +81,7 @@ namespace PhalkProfilesStandalone
             Add("Nenhum save selecionado. Use Detectar saves ou adicione um arquivo ou pasta.", "No saves selected. Use Detect saves or add a file or folder.");
             Add("Nenhum save selecionado. Use a detecção automática ou adicione um arquivo ou pasta.", "No saves selected. Use automatic detection or add a file or folder.");
             Add("Usa a conta configurada no aplicativo.\n\nO servidor mantém somente o backup mais recente de cada jogo.\nO limite total é de 200 MB por conta.", "Uses the account configured in the app.\n\nThe server keeps only the latest backup for each game.\nThe total limit is 200 MB per account.");
-            Add("Visão geral", "Overview"); Add("Jogos detectados", "Detected games"); Add("Saves e backups", "Saves & backups"); Add("Sincronização", "Synchronization"); Add("Configurações", "Settings");
+            Add("Visão geral", "Overview"); Add("Jogos detectados", "Detected games"); Add("Saves e backups", "Save backups"); Add("Sincronização", "Synchronization"); Add("Configurações", "Settings");
             Add("Enviar conquistas do GOG Galaxy", "Send GOG Galaxy achievements"); Add("Usa o banco local do GOG Galaxy e jogos GOG detectados neste PC.", "Uses the local GOG Galaxy database and GOG games detected on this PC.");
             Add("Enviar conquistas locais de emuladores", "Send local emulator achievements"); Add("Configurar jogos e arquivos locais...", "Configure games and local files...");
             Add("Conquistas", "Achievements"); Add("Configure o envio de conquistas para o Phalk Profiles.", "Configure achievement syncing to Phalk Profiles."); Add("Enviar conquistas da Steam junto com o tempo de jogo", "Send Steam achievements with playtime"); Add("Usa os dados locais da conta Steam ativa, sem chave da Steam Web API.", "Uses local data from the active Steam account; no Steam Web API key is required."); Add("Algumas conquistas podem não estar disponíveis no cache da Steam.", "Some achievements may not be available in the Steam cache."); Add("Aguarde a sincronização terminar antes de alterar as conquistas.", "Wait for synchronization to finish before changing achievement settings.");

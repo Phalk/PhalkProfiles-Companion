@@ -231,9 +231,29 @@ namespace PhalkProfilesStandalone
             achievementOverlay = new AchievementOverlay(notice.Game, notice.Name, AchievementGameIcon.Load(game), notice.Percentage); achievementOverlay.Show();
             localNoticeTimer.Start();
         }
-        internal void TestAchievementNotification() {
-            if (localNotices.Count < 100) localNotices.Enqueue(new LocalAchievementNotice { Game = "Phalk Profiles", Percentage = 5, Name = Localization.T("Esta é uma conquista de teste") });
-            if (!localNoticeTimer.Enabled) ShowNextLocalAchievement();
+        internal async void TestAchievementNotification() {
+            try {
+                var examples = await System.Threading.Tasks.Task.Run(delegate {
+                    var result = new List<Tuple<LocalAchievementNotice, Game>>();
+                    var detected = ReadGames().GroupBy(g => g.Id, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+                    var settings = LocalAchievements.Load();
+                    foreach (var pair in settings.Games) {
+                        Game game; if (LocalAchievements.IsUnconfigured(pair.Value) || !detected.TryGetValue(pair.Key, out game)) continue;
+                        try {
+                            var view = LocalAchievements.ReadView(pair.Value);
+                            foreach (var item in view.Items.Where(x => x.HasDefinition)) result.Add(Tuple.Create(new LocalAchievementNotice { Game = game.Name, GameId = game.Id, Name = item.Name, Percentage = item.Percentage }, game));
+                        } catch (Exception ex) { Log(ex); }
+                    }
+                    return result;
+                });
+                int selected = examples.Count == 0 ? -1 : new Random(Guid.NewGuid().GetHashCode()).Next(examples.Count);
+                var notice = selected < 0
+                    ? new LocalAchievementNotice { Game = "Phalk Profiles", Percentage = 5, Name = Localization.T("Esta é uma conquista de teste") }
+                    : examples[selected].Item1;
+                if (selected >= 0) localGames[notice.GameId] = examples[selected].Item2;
+                if (localNotices.Count < 100) localNotices.Enqueue(notice);
+                if (!localNoticeTimer.Enabled) ShowNextLocalAchievement();
+            } catch (Exception ex) { Log(ex); ShowNotice(5000, "Phalk Profiles", ex.Message, ToolTipIcon.Error); }
         }
         internal bool SteamAchievementsEnabled { get { return steamAchievements; } }
         bool ReadAchievementSetting(string name)
@@ -430,6 +450,8 @@ namespace PhalkProfilesStandalone
         }
         void QueueReview(Game game, List<PlayniteCloudSaves.Candidate> candidates, string problems)
         {
+            // Steam Cloud is the default for Steam games; shortcuts have no Steam Cloud metadata.
+            if (game != null && (String.IsNullOrEmpty(game.Platform) || String.Equals(game.Platform, "Steam", StringComparison.OrdinalIgnoreCase)) && !game.Id.StartsWith("steamshortcut_", StringComparison.OrdinalIgnoreCase)) return;
             if (GetSaveManager().DetectionDisabled(game)) return;
             var review = pendingReviews.Find(x => x.Game.Id == game.Id);
             if (review == null) { review = new PendingSaveReview { Game = game, Candidates = new List<PlayniteCloudSaves.Candidate>() }; pendingReviews.Add(review); }
@@ -438,10 +460,11 @@ namespace PhalkProfilesStandalone
             foreach (var item in candidates) if (seen.Add(item.Path + "|" + item.Folder)) review.Candidates.Add(item);
             review.Problems = problems; GetSaveManager().WriteReviews(pendingReviews); UpdateReviewMenu();
             if (runningGame == null) detectionStatus = "Revisão pendente: " + game.Name + ".";
-            ShowNotice(10000, "Fazer backup dos saves?", Localization.Format("{0}: clique para revisar os saves.", "{0}: click to review saves.", game.Name), ToolTipIcon.Info, delegate { if (pendingReviews.Count > 0) ReviewPendingSaves(); });
+            ShowNotice(15000, "Fazer backup dos saves?", Localization.Format("{0}\nClique aqui para revisar e continuar com o backup.", "{0}\nClick here to review and continue with the backup.", game.Name), ToolTipIcon.Info, delegate { ShowMain("saves"); if (pendingReviews.Count > 0) ReviewPendingSaves(); });
         }
         void ReviewPendingSaves()
         {
+            ShowMain("saves");
             if (pendingReviews.Count == 0) { Localization.Show("Não há saves aguardando revisão.", "Saves e backups", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
             var review = pendingReviews[0];
             if (IsGameRunning(review.Game)) { Localization.Show(Localization.Format("Feche {0} antes de configurar os saves.", "Close {0} before configuring saves.", review.Game.Name), "Saves e backups"); return; }

@@ -9,10 +9,10 @@ namespace PhalkProfilesStandalone
 {
     static class AppTheme
     {
-        public static readonly Color Background = Color.FromArgb(18, 23, 32), Sidebar = Color.FromArgb(22, 29, 40), Surface = Color.FromArgb(30, 39, 52), Border = Color.FromArgb(55, 67, 82), Text = Color.FromArgb(235, 240, 246), Muted = Color.FromArgb(160, 175, 190), Accent = Color.FromArgb(104, 220, 194);
+        public static readonly Color Background = Color.FromArgb(242, 245, 243), Sidebar = Color.FromArgb(231, 236, 233), Surface = Color.White, Border = Color.FromArgb(199, 203, 200), Text = Color.FromArgb(48, 58, 52), Muted = Color.FromArgb(102, 115, 108), Accent = Color.FromArgb(231, 0, 20);
         public static Button Button(string text, bool primary = false)
         {
-            var b = new Button { Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(110, 38), Padding = new Padding(13, 5, 13, 5), FlatStyle = FlatStyle.Flat, BackColor = primary ? Accent : Surface, ForeColor = primary ? Background : Text, Cursor = Cursors.Hand, Margin = new Padding(0, 0, 10, 8) };
+            var b = new Button { Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(110, 38), Padding = new Padding(13, 5, 13, 5), FlatStyle = FlatStyle.Flat, BackColor = primary ? Accent : Surface, ForeColor = primary ? Color.White : Text, Cursor = Cursors.Hand, Margin = new Padding(0, 0, 10, 8) };
             b.FlatAppearance.BorderColor = primary ? Accent : Border; b.FlatAppearance.BorderSize = 1; return b;
         }
         public static Label Label(string text, float size, Color color, bool bold = false)
@@ -38,7 +38,7 @@ namespace PhalkProfilesStandalone
         readonly Timer update = new Timer { Interval = 1000 };
         Label sessionGame, sessionTime, syncState, reviewState, detectionState;
         SavesWindow currentSaves;
-        ComboBox saveGameSelector;
+        ListBox saveGameSelector;
         TextBox settingsName, settingsPassword;
         CheckBox settingsStartup;
         Label footer;
@@ -76,9 +76,9 @@ namespace PhalkProfilesStandalone
             if (currentSaves != null && !currentSaves.IsDisposed && !currentSaves.CanLeave()) return;
             currentSaves = null;
             page = target; sessionGame = null; sessionTime = null; syncState = null; reviewState = null; detectionState = null; saveGameSelector = null;
-            foreach (var pair in navigation) { pair.Value.BackColor = pair.Key == target ? AppTheme.Surface : AppTheme.Sidebar; pair.Value.ForeColor = pair.Key == target ? AppTheme.Accent : AppTheme.Muted; }
+            foreach (var pair in navigation) { bool selected = pair.Key == target || target == "conquistas-configurar" && pair.Key == "conquistas" || target == "destino-backup" && pair.Key == "saves"; pair.Value.BackColor = selected ? AppTheme.Surface : AppTheme.Sidebar; pair.Value.ForeColor = selected ? AppTheme.Accent : AppTheme.Muted; }
             foreach (Control old in content.Controls.Cast<Control>().ToArray()) { content.Controls.Remove(old); old.Dispose(); }
-            if (target == "jogos") BuildGames(); else if (target == "saves") BuildSaves(); else if (target == "conquistas") BuildAchievements(); else if (target == "conquistas-locais") BuildLocalAchievements(); else if (target == "sincronizacao") BuildSync(); else if (target == "configuracoes") BuildSettings(); else BuildOverview();
+            if (target == "jogos") BuildGames(); else if (target == "saves") BuildSaves(); else if (target == "destino-backup") BuildBackupDestination(); else if (target == "conquistas") BuildAchievements(); else if (target == "conquistas-locais") BuildLocalAchievements(); else if (target == "conquistas-configurar") BuildLocalAchievementEditor(); else if (target == "sincronizacao") BuildSync(); else if (target == "configuracoes") BuildSettings(); else BuildOverview();
             Localization.Apply(content);
             RefreshLiveStatus();
         }
@@ -154,17 +154,21 @@ namespace PhalkProfilesStandalone
         void BuildSaves()
         {
             var body = Page("Saves e backups", "Configure o destino e escolha um jogo para gerenciar seus saves.");
-            var toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 65, BackColor = AppTheme.Background, AutoScroll = true };
-            var select = new ComboBox { Width = 300, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = AppTheme.Surface, ForeColor = AppTheme.Text, Margin = new Padding(0, 7, 12, 0) };
+            var toolbar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 55, Padding = new Padding(0, 5, 0, 0), WrapContents = false, BackColor = AppTheme.Surface, AutoScroll = true, Tag = "save-card" };
+            var select = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, BorderStyle = BorderStyle.None, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 44, BackColor = AppTheme.Surface, ForeColor = AppTheme.Text };
             saveGameSelector = select;
-            var add = AppTheme.Button("Adicionar novo backup", true); var refresh = AppTheme.Button("Atualizar jogos"); var review = AppTheme.Button("Revisar detecções");
+            var refresh = AppTheme.Button("Atualizar jogos"); var review = AppTheme.Button("Revisar detecções");
             var host = new Panel { Dock = DockStyle.Fill, BackColor = AppTheme.Background, AutoScroll = true };
-            bool suppressSelection = false; int previousSelection = -1;
+            var gamePane = new Panel { Dock = DockStyle.Fill, BackColor = AppTheme.Surface, Padding = new Padding(12), Margin = new Padding(0, 0, 14, 0), Tag = "save-card" };
+            var gameTitle = AppTheme.Label("JOGOS", 9, AppTheme.Accent, true); gameTitle.Dock = DockStyle.Top; gamePane.Controls.Add(select); gamePane.Controls.Add(gameTitle);
+            var mainArea = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = AppTheme.Background, Padding = new Padding(0, 4, 0, 0) };
+            mainArea.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 265)); mainArea.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); mainArea.Controls.Add(gamePane, 0, 0); mainArea.Controls.Add(host, 1, 0);
+            bool suppressSelection = false; int previousSelection = -1; var configuredSaves = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             Action renderSelection = delegate {
                 foreach (Control old in host.Controls.Cast<Control>().ToArray()) { host.Controls.Remove(old); old.Dispose(); }
                 currentSaves = null;
                 var choice = select.SelectedItem as GameChoice;
-                if (choice == null) { host.Controls.Add(new Label { Text = "Selecione um backup configurado ou clique em Adicionar novo backup.", ForeColor = AppTheme.Muted, Dock = DockStyle.Top, Height = 50, TextAlign = ContentAlignment.MiddleLeft }); return; }
+                if (choice == null) { host.Controls.Add(new Label { Text = Localization.Format("Selecione um jogo na lista para configurar ou gerenciar seus saves.", "Select a game from the list to set up or manage its saves."), ForeColor = AppTheme.Muted, Dock = DockStyle.Top, Height = 50, TextAlign = ContentAlignment.MiddleLeft }); return; }
                 try {
                     var view = new SavesWindow(app.SavesForDisplay(), choice.Game, app.GameIsRunning) { TopLevel = false, FormBorderStyle = FormBorderStyle.None, MinimumSize = Size.Empty, Dock = DockStyle.Fill };
                     view.BackupRemoved += delegate { if (!IsDisposed && IsHandleCreated) BeginInvoke((MethodInvoker)delegate { if (!IsDisposed && page == "saves") Navigate("saves"); }); };
@@ -176,60 +180,62 @@ namespace PhalkProfilesStandalone
                 string selectedId = select.SelectedItem is GameChoice ? ((GameChoice)select.SelectedItem).Game.Id : null;
                 try {
                     var manager = app.SavesForDisplay();
-                    var games = manager.ConfiguredGames(app.GamesForDisplay()).OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+                    var detected = app.GamesForDisplay();
+                    var allGames = detected.Concat(manager.ConfiguredGames(detected)).Where(g => g != null).GroupBy(g => g.Id, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+                    configuredSaves = new HashSet<string>(allGames.Where(manager.HasConfiguredSaves).Select(g => g.Id), StringComparer.OrdinalIgnoreCase);
+                    var games = allGames.OrderByDescending(g => configuredSaves.Contains(g.Id)).ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
                     suppressSelection = true;
                     select.Items.Clear(); foreach (var game in games) select.Items.Add(new GameChoice(game));
                     int found = -1; for (int i = 0; i < select.Items.Count; i++) if (((GameChoice)select.Items[i]).Game.Id == selectedId) found = i;
+                    if (found < 0) { found = games.FindIndex(g => configuredSaves.Contains(g.Id)); if (found < 0 && select.Items.Count > 0) found = 0; }
                     select.SelectedIndex = found;
                     previousSelection = select.SelectedIndex; suppressSelection = false; renderSelection();
                 } catch (Exception ex) { Localization.Show(this, ex.Message, "Saves e backups", MessageBoxButtons.OK, MessageBoxIcon.Error); }
                 finally { suppressSelection = false; }
+            };
+            select.DrawItem += delegate(object sender, DrawItemEventArgs e) {
+                e.DrawBackground(); if (e.Index < 0) return; var choice = select.Items[e.Index] as GameChoice; if (choice == null) return;
+                bool selected = (e.State & DrawItemState.Selected) != 0; using (var bg = new SolidBrush(selected ? Color.FromArgb(250, 235, 236) : AppTheme.Surface)) e.Graphics.FillRectangle(bg, e.Bounds);
+                if (selected) using (var marker = new SolidBrush(AppTheme.Accent)) e.Graphics.FillRectangle(marker, e.Bounds.Left, e.Bounds.Top + 5, 3, e.Bounds.Height - 10);
+                using (var titleFont = new Font("Segoe UI", 9, FontStyle.Bold)) using (var storeFont = new Font("Segoe UI", 8)) {
+                    Color titleColor = configuredSaves.Contains(choice.Game.Id) ? Color.FromArgb(48, 126, 78) : AppTheme.Text;
+                    TextRenderer.DrawText(e.Graphics, choice.Game.Name, titleFont, new Rectangle(e.Bounds.Left + 12, e.Bounds.Top + 5, e.Bounds.Width - 18, 18), titleColor, TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+                    TextRenderer.DrawText(e.Graphics, choice.Game.Id.StartsWith("steamshortcut_", StringComparison.OrdinalIgnoreCase) ? "Steam shortcut" : choice.Game.Platform ?? "Steam", storeFont, new Rectangle(e.Bounds.Left + 12, e.Bounds.Top + 23, e.Bounds.Width - 18, 16), AppTheme.Muted, TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+                }
+                e.DrawFocusRectangle();
             };
             select.SelectedIndexChanged += delegate {
                 if (suppressSelection) return;
                 if (currentSaves != null && !currentSaves.IsDisposed && !currentSaves.CanLeave()) { suppressSelection = true; select.SelectedIndex = previousSelection; suppressSelection = false; return; }
                 previousSelection = select.SelectedIndex; renderSelection();
             };
-            add.Click += delegate {
-                Game game;
-                try { game = ChooseBackupGame(); } catch (Exception ex) { Localization.Show(this, ex.Message, "Saves e backups", MessageBoxButtons.OK, MessageBoxIcon.Error); return; }
-                if (game == null) return;
-                if (currentSaves != null && !currentSaves.IsDisposed && !currentSaves.CanLeave()) return;
-                int index = -1; for (int i = 0; i < select.Items.Count; i++) if (((GameChoice)select.Items[i]).Game.Id == game.Id) { index = i; break; }
-                if (index < 0) index = select.Items.Add(new GameChoice(game));
-                suppressSelection = true; select.SelectedIndex = index; previousSelection = index; suppressSelection = false; renderSelection();
-            };
             refresh.Click += delegate { load(); }; review.Click += delegate { if (currentSaves != null && !currentSaves.CanLeave()) return; app.TriggerReview(); load(); };
-            toolbar.Controls.Add(new Label { Text = "Backups", AutoSize = true, ForeColor = AppTheme.Muted, Margin = new Padding(0, 11, 8, 0) }); toolbar.Controls.Add(select); toolbar.Controls.Add(add); toolbar.Controls.Add(refresh); toolbar.Controls.Add(review);
             var managerGlobal = app.SavesForDisplay();
-            var destination = new Panel { Dock = DockStyle.Top, Height = 135, Padding = new Padding(18, 10, 18, 8), BackColor = AppTheme.Surface, Tag = "save-card" };
-            var destinationTitle = AppTheme.Label("DESTINO DO BACKUP", 10, AppTheme.Accent, true); destinationTitle.Location = new Point(18, 9); destinationTitle.Tag = "save-heading";
-            var destinationHelp = AppTheme.Label("O destino vale para todos os jogos.", 9, AppTheme.Muted); destinationHelp.Location = new Point(18, 32); destinationHelp.Tag = "save-muted";
-            var destinationStatus = AppTheme.Label("", 9, AppTheme.Accent); destinationStatus.Location = new Point(18, 54); destinationStatus.Tag = "save-status";
+            var destination = new Panel { Dock = DockStyle.Top, Height = 160, Padding = new Padding(18, 8, 18, 8), BackColor = AppTheme.Surface, Tag = "save-card" };
+            var destinationTitle = AppTheme.Label("DESTINO DO BACKUP", 10, AppTheme.Accent, true); destinationTitle.Location = new Point(18, 7); destinationTitle.Tag = "save-heading";
+            var destinationHelp = AppTheme.Label("O destino vale para todos os jogos.", 9, AppTheme.Muted); destinationHelp.Location = new Point(18, 30); destinationHelp.Tag = "save-muted";
+            var destinationStatus = AppTheme.Label("", 9, AppTheme.Accent); destinationStatus.Location = new Point(18, 52); destinationStatus.Tag = "save-status";
             Action refreshDestination = delegate { string value = managerGlobal.Destination; destinationStatus.Text = Localization.Format("Destino: {0}   |   Backups pendentes: {1}", "Destination: {0}   |   Pending backups: {1}", value == "Local folder" ? Localization.Format("Pasta local — {0}", "Local folder — {0}", managerGlobal.LocalFolder) : value == "Not configured" ? Localization.Format("não configurado", "not configured") : value, managerGlobal.PendingCount); };
-            var destinationActions = new FlowLayoutPanel { Location = new Point(18, 80), AutoSize = true, BackColor = AppTheme.Surface, Tag = "save-card" };
             var chooseDestination = AppTheme.Button("Escolher destino..."); var retry = AppTheme.Button("Reenviar backups pendentes");
-            chooseDestination.Click += delegate { SavesWindow.DestinationSettings(managerGlobal, this); refreshDestination(); };
+            chooseDestination.Click += delegate { Navigate("destino-backup"); };
             retry.Click += async delegate { retry.Enabled = false; try { await Task.Run(delegate { managerGlobal.Retry(); }); Localization.Show(this, Localization.Format("Backups pendentes: {0}", "Pending backups: {0}", managerGlobal.PendingCount), "Saves e backups"); } catch (Exception ex) { Localization.Show(this, ex.Message, "Saves e backups", MessageBoxButtons.OK, MessageBoxIcon.Error); } finally { if (!destination.IsDisposed) { retry.Enabled = true; refreshDestination(); } } };
             EventHandler cloudChanged = delegate { if (!destination.IsDisposed && destination.IsHandleCreated) try { destination.BeginInvoke((MethodInvoker)delegate { if (!destination.IsDisposed) refreshDestination(); }); } catch (InvalidOperationException) { } };
             managerGlobal.CloudChanged += cloudChanged; destination.Disposed += delegate { managerGlobal.CloudChanged -= cloudChanged; };
-            destinationActions.Controls.Add(chooseDestination); destinationActions.Controls.Add(retry); destination.Controls.Add(destinationTitle); destination.Controls.Add(destinationHelp); destination.Controls.Add(destinationStatus); destination.Controls.Add(destinationActions); refreshDestination();
-            var usage = new CloudUsageView(managerGlobal);
-            body.Controls.Add(host); body.Controls.Add(toolbar); body.Controls.Add(destination); body.Controls.Add(usage); load();
+            destination.Controls.Add(toolbar); destination.Controls.Add(destinationTitle); destination.Controls.Add(destinationHelp); destination.Controls.Add(destinationStatus); refreshDestination();
+            CloudUsageView usage = null;
+            if (managerGlobal.Destination == "Phalk Profiles Cloud Saves") { usage = new CloudUsageView(managerGlobal); toolbar.Controls.Add(usage.RefreshButton); }
+            toolbar.Controls.Add(chooseDestination); toolbar.Controls.Add(retry); toolbar.Controls.Add(refresh); toolbar.Controls.Add(review);
+            body.Controls.Add(mainArea); body.Controls.Add(destination); if (usage != null) body.Controls.Add(usage); load();
         }
-        Game ChooseBackupGame()
+        void BuildBackupDestination()
         {
-            using (var dialog = new Form { Text = Localization.T("Adicionar novo backup"), Width = 580, Height = 195, StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, BackColor = AppTheme.Background, ForeColor = AppTheme.Text }) {
-                var label = AppTheme.Label("Escolha um jogo detectado para configurar seus saves.", 10, AppTheme.Text); label.Location = new Point(18, 16);
-                var choices = new ComboBox { Left = 18, Top = 50, Width = 525, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = AppTheme.Surface, ForeColor = AppTheme.Text };
-                foreach (var game in app.GamesForDisplay().OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)) choices.Items.Add(new GameChoice(game));
-                var open = AppTheme.Button("Configurar backup", true); open.Location = new Point(18, 90); open.Enabled = false;
-                choices.SelectedIndexChanged += delegate { open.Enabled = choices.SelectedItem != null; }; open.Click += delegate { dialog.DialogResult = DialogResult.OK; dialog.Close(); };
-                dialog.Controls.Add(label); dialog.Controls.Add(choices); dialog.Controls.Add(open); dialog.AcceptButton = open; Localization.Apply(dialog);
-                return dialog.ShowDialog(this) == DialogResult.OK && choices.SelectedItem is GameChoice ? ((GameChoice)choices.SelectedItem).Game : null;
-            }
+            var body = Page(Localization.Format("Escolher destino", "Choose destination"), Localization.Format("Defina onde os backups de save serão armazenados.", "Set where your save backups are stored."));
+            var editor = new BackupDestinationView(app.SavesForDisplay()) { Dock = DockStyle.Fill };
+            editor.BackRequested += delegate { Navigate("saves"); };
+            editor.Saved += delegate { Navigate("saves"); };
+            body.Controls.Add(editor);
         }
-        sealed class GameChoice { public Game Game; public GameChoice(Game game) { Game = game; } public override string ToString() { return Game.Name + "  ·  " + (Game.Platform ?? "Steam"); } }
+        sealed class GameChoice { public Game Game; public GameChoice(Game game) { Game = game; } public override string ToString() { string store = Game.Id.StartsWith("steamshortcut_", StringComparison.OrdinalIgnoreCase) ? "Steam shortcut" : Game.Platform ?? "Steam"; return Game.Name + "  ·  " + store; } }
         public bool SelectSaveGame(string id)
         {
             if (page != "saves" || saveGameSelector == null || saveGameSelector.IsDisposed) return false;
@@ -282,7 +288,7 @@ namespace PhalkProfilesStandalone
                 finally { if (!discover.IsDisposed) discover.Enabled = true; }
             };
             var configure = AppTheme.Button("Configurar jogos e arquivos locais..."); p.Controls.Add(configure);
-            configure.Click += delegate { using (var dialog = new LocalAchievementsWindow(app, app.LocalAchievementSettings())) dialog.ShowDialog(this); };
+            configure.Click += delegate { Navigate("conquistas-configurar"); };
             var viewLocal = AppTheme.Button("Ver conquistas locais"); p.Controls.Add(viewLocal); viewLocal.Click += delegate { Navigate("conquistas-locais"); };
             p.Controls.Add(AppTheme.Label("Jogos compatíveis são identificados automaticamente; associações duvidosas pedem confirmação.", 9, AppTheme.Muted));
             var save = AppTheme.Button("Salvar configurações", true); p.Controls.Add(save);
@@ -297,14 +303,21 @@ namespace PhalkProfilesStandalone
         {
             var body = Page("Conquistas locais", "Veja as conquistas encontradas nos arquivos locais dos jogos.");
             var tools = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 52, WrapContents = false, AutoScroll = true, BackColor = AppTheme.Background };
-            var games = new ComboBox { Width = 300, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = AppTheme.Surface, ForeColor = AppTheme.Text, Margin = new Padding(0, 7, 12, 0) };
+            var games = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, BorderStyle = BorderStyle.None, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 44, BackColor = AppTheme.Surface, ForeColor = AppTheme.Text };
             var filter = new ComboBox { Width = 160, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = AppTheme.Surface, ForeColor = AppTheme.Text, Margin = new Padding(0, 7, 12, 0) };
             filter.Items.AddRange(new object[] { Localization.T("Todas"), Localization.T("Desbloqueadas"), Localization.T("Bloqueadas"), Localization.T("Não informado") }); filter.SelectedIndex = 0;
-            var reload = AppTheme.Button("Atualizar lista"); tools.Controls.Add(games); tools.Controls.Add(filter); tools.Controls.Add(reload);
+            var reload = AppTheme.Button("Atualizar lista"); tools.Controls.Add(filter); tools.Controls.Add(reload);
             var source = new Label { Dock = DockStyle.Top, Height = 62, ForeColor = AppTheme.Muted, AutoEllipsis = true, Padding = new Padding(0, 4, 0, 0) };
             var summary = new Label { Dock = DockStyle.Bottom, Height = 35, ForeColor = AppTheme.Muted, TextAlign = ContentAlignment.MiddleLeft };
             var list = new ListView { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, HideSelection = false, BackColor = AppTheme.Surface, ForeColor = AppTheme.Text, BorderStyle = BorderStyle.FixedSingle };
             list.Columns.Add(Localization.T("Conquista"), 220); list.Columns.Add(Localization.T("Estado"), 135); list.Columns.Add(Localization.T("Desbloqueada em"), 145); list.Columns.Add(Localization.T("Descrição"), 440);
+            var gamePane = new Panel { Dock = DockStyle.Fill, BackColor = AppTheme.Surface, Padding = new Padding(12), Margin = new Padding(0, 0, 14, 0), Tag = "save-card" };
+            var gameTitle = AppTheme.Label("JOGOS", 9, AppTheme.Accent, true); gameTitle.Dock = DockStyle.Top; gamePane.Controls.Add(games); gamePane.Controls.Add(gameTitle);
+            var resultsPane = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = AppTheme.Background, ColumnCount = 1, RowCount = 4 };
+            resultsPane.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); resultsPane.RowStyles.Add(new RowStyle(SizeType.AutoSize)); resultsPane.RowStyles.Add(new RowStyle(SizeType.AutoSize)); resultsPane.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); resultsPane.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            resultsPane.Controls.Add(tools, 0, 0); resultsPane.Controls.Add(source, 0, 1); resultsPane.Controls.Add(list, 0, 2); resultsPane.Controls.Add(summary, 0, 3);
+            var mainArea = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = AppTheme.Background, ColumnCount = 2, RowCount = 1 };
+            mainArea.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 265)); mainArea.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); mainArea.Controls.Add(gamePane, 0, 0); mainArea.Controls.Add(resultsPane, 1, 0);
             var images = new ImageList { ImageSize = new Size(32, 32), ColorDepth = ColorDepth.Depth32Bit }; list.SmallImageList = images; var imageHandle = images.Handle;
             body.Disposed += delegate { images.Dispose(); };
             LocalAchievementViewData data = null; int generation = 0; bool loading = false, suppress = false; string lastVersion = null, settingsVersion = null;
@@ -367,10 +380,28 @@ namespace PhalkProfilesStandalone
                     if (games.SelectedIndex < 0) summary.Text = Localization.T("Nenhum jogo com conquistas locais detectado. Aguarde a detecção ou revise as associações em Conquistas."); else read(true);
                 } catch (Exception ex) { suppress = false; summary.Text = ex.Message; }
             };
+            games.DrawItem += delegate(object sender, DrawItemEventArgs e) {
+                e.DrawBackground(); if (e.Index < 0) return; var choice = games.Items[e.Index] as LocalAchievementChoice; if (choice == null) return;
+                bool selected = (e.State & DrawItemState.Selected) != 0; using (var bg = new SolidBrush(selected ? Color.FromArgb(250, 235, 236) : AppTheme.Surface)) e.Graphics.FillRectangle(bg, e.Bounds);
+                if (selected) using (var marker = new SolidBrush(AppTheme.Accent)) e.Graphics.FillRectangle(marker, e.Bounds.Left, e.Bounds.Top + 5, 3, e.Bounds.Height - 10);
+                string store = choice.Game == null ? Localization.T("Conquistas locais") : choice.Game.Id.StartsWith("steamshortcut_", StringComparison.OrdinalIgnoreCase) ? "Steam shortcut" : choice.Game.Platform ?? "Steam";
+                using (var titleFont = new Font("Segoe UI", 9, FontStyle.Bold)) using (var storeFont = new Font("Segoe UI", 8)) {
+                    TextRenderer.DrawText(e.Graphics, choice.Name, titleFont, new Rectangle(e.Bounds.Left + 12, e.Bounds.Top + 5, e.Bounds.Width - 18, 18), AppTheme.Text, TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+                    TextRenderer.DrawText(e.Graphics, store, storeFont, new Rectangle(e.Bounds.Left + 12, e.Bounds.Top + 23, e.Bounds.Width - 18, 16), AppTheme.Muted, TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+                }
+                e.DrawFocusRectangle();
+            };
             games.SelectedIndexChanged += delegate { if (!suppress) { generation++; loading = false; data = null; lastVersion = null; list.Items.Clear(); source.Text = ""; read(true); } };
             filter.SelectedIndexChanged += delegate { render(); }; reload.Click += delegate { loadGames(); };
             var watcher = new Timer { Interval = 5000 }; watcher.Tick += delegate { try { if (LocalAchievements.SettingsVersion() != settingsVersion) loadGames(); else read(false); } catch (Exception ex) { if (!summary.IsDisposed) summary.Text = ex.Message; } }; watcher.Start(); body.Disposed += delegate { watcher.Stop(); watcher.Dispose(); generation++; };
-            body.Controls.Add(list); body.Controls.Add(summary); body.Controls.Add(source); body.Controls.Add(tools); loadGames();
+            body.Controls.Add(mainArea); loadGames();
+        }
+        void BuildLocalAchievementEditor()
+        {
+            var body = Page("Conquistas locais", "Associe arquivos de progresso e definições aos jogos.");
+            var editor = new LocalAchievementsWindow(app, app.LocalAchievementSettings()) { Dock = DockStyle.Fill };
+            editor.BackRequested += delegate { Navigate("conquistas"); };
+            body.Controls.Add(editor);
         }
         sealed class LocalDiscoveryChoice {
             public LocalDiscoveryOption Option;
