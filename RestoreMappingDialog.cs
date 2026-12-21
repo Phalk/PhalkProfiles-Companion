@@ -20,14 +20,14 @@ namespace PhalkProfilesStandalone
         {
             this.manager = manager; this.game = game; this.manifest = manifest;
             Text = "Escolher locais de restauração"; Width = 1050; Height = 550; MinimumSize = new Size(750, 400); StartPosition = FormStartPosition.CenterParent;
-            var instructions = new Label { Dock = DockStyle.Top, Height = 68, Padding = new Padding(10), Text = "Confira onde cada save será restaurado. Para mudar um local, selecione a linha e clique em Alterar local. Os caminhos relativos do backup são preservados dentro das pastas escolhidas." };
+            var instructions = new Label { Dock = DockStyle.Top, Height = 52, Padding = new Padding(14, 12, 14, 4), Text = "Confira os locais. Altere apenas os que precisam mudar; depois clique em Restore." };
             list = new ListView { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, HideSelection = false };
             list.Columns.Add("Save no backup", 310); list.Columns.Add("Novo local neste PC", 570); list.Columns.Add("Tipo", 100);
-            var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 48, Padding = new Padding(8) };
-            var change = new Button { Text = "Alterar local...", AutoSize = true };
-            var reset = new Button { Text = "Usar local padrão", AutoSize = true };
-            var confirm = new Button { Text = "Revisar arquivos", AutoSize = true };
-            var cancel = new Button { Text = "Cancelar", AutoSize = true, DialogResult = DialogResult.Cancel };
+            var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 62, Padding = new Padding(12, 8, 12, 8), FlowDirection = FlowDirection.RightToLeft, WrapContents = false, BackColor = AppTheme.Surface };
+            var change = AppTheme.Button("Alterar local...");
+            var reset = AppTheme.Button("Usar local padrão");
+            var confirm = AppTheme.Button("Restore", true); confirm.MinimumSize = new Size(145, 42); confirm.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+            var cancel = AppTheme.Button("Cancelar"); cancel.DialogResult = DialogResult.Cancel;
             change.Click += delegate { ChangeSelected(); };
             reset.Click += delegate { var entry = Selected(); if (entry == null) return; Changes[entry.Id] = null; RefreshRows(entry.Id); };
             confirm.Click += delegate {
@@ -36,9 +36,9 @@ namespace PhalkProfilesStandalone
                     DialogResult = DialogResult.OK; Close();
                 } catch (Exception ex) { Localization.Show(this, "Selecione um local válido para cada save.\n\n" + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
             };
-            buttons.Controls.Add(change); buttons.Controls.Add(reset); buttons.Controls.Add(confirm); buttons.Controls.Add(cancel);
+            buttons.Controls.Add(cancel); buttons.Controls.Add(confirm); buttons.Controls.Add(reset); buttons.Controls.Add(change);
             Controls.Add(list); Controls.Add(buttons); Controls.Add(instructions); CancelButton = cancel;
-            AppTheme.Apply(this); Localization.Apply(this); RefreshRows(null);
+            AppTheme.Apply(this); Localization.Apply(this); confirm.BackColor = AppTheme.Accent; confirm.ForeColor = Color.White; confirm.FlatAppearance.BorderColor = AppTheme.Accent; RefreshRows(null);
         }
         SaveEntry Selected()
         {
@@ -88,13 +88,12 @@ namespace PhalkProfilesStandalone
                 else if (!String.IsNullOrEmpty(record.Relative)) throw new InvalidDataException("Caminho de arquivo inválido no backup.");
                 destinations.Add((File.Exists(path) ? Localization.Format("Sobrescrever: ", "Overwrite: ") : Localization.Format("Criar: ", "Create: ")) + path);
             }
-            using (var dialog = new Form { Text = "Confirmar restauração", Width = 950, Height = 550, StartPosition = FormStartPosition.CenterParent }) {
-                var description = new Label { Dock = DockStyle.Top, Height = 65, Padding = new Padding(10), Text = "Confira os arquivos abaixo e feche o jogo antes de continuar. Os arquivos atuais serão copiados para uma pasta de segurança antes da restauração." };
-                var files = new ListBox { Dock = DockStyle.Fill, HorizontalScrollbar = true }; files.Items.AddRange(destinations.ToArray());
-                var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 48, Padding = new Padding(8) };
-                var ok = new Button { Text = "Restaurar arquivos", AutoSize = true, DialogResult = DialogResult.OK };
-                var cancel = new Button { Text = "Cancelar", AutoSize = true, DialogResult = DialogResult.Cancel };
-                buttons.Controls.Add(ok); buttons.Controls.Add(cancel); dialog.Controls.Add(files); dialog.Controls.Add(buttons); dialog.Controls.Add(description); dialog.CancelButton = cancel; AppTheme.Apply(dialog); Localization.Apply(dialog);
+            using (var dialog = new Form { Text = "Confirmar restauração", Width = 500, Height = 220, MinimumSize = new Size(500, 220), MaximumSize = new Size(500, 220), StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false }) {
+                var description = new Label { Dock = DockStyle.Fill, Padding = new Padding(20, 18, 20, 8), Text = Localization.Format("Restaurar {0} arquivo(s)? O jogo precisa estar fechado. Os arquivos atuais terão cópia de segurança.", "Restore {0} file(s)? The game must be closed. Current files will be backed up.", destinations.Count) };
+                var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 62, Padding = new Padding(12, 8, 12, 8), FlowDirection = FlowDirection.RightToLeft, WrapContents = false, BackColor = AppTheme.Surface };
+                var ok = AppTheme.Button("Restore", true); ok.MinimumSize = new Size(135, 42); ok.DialogResult = DialogResult.OK;
+                var cancel = AppTheme.Button("Cancelar"); cancel.DialogResult = DialogResult.Cancel;
+                buttons.Controls.Add(cancel); buttons.Controls.Add(ok); dialog.Controls.Add(description); dialog.Controls.Add(buttons); dialog.CancelButton = cancel; AppTheme.Apply(dialog); Localization.Apply(dialog); ok.BackColor = AppTheme.Accent; ok.ForeColor = Color.White; ok.FlatAppearance.BorderColor = AppTheme.Accent;
                 return dialog.ShowDialog(owner) == DialogResult.OK;
             }
         }
