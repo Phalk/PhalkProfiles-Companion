@@ -29,14 +29,14 @@ namespace PhalkProfilesStandalone
         PlayniteCloudSaves.Detection activeDetection;
         System.Threading.CancellationTokenSource sizeRequest;
         public event EventHandler BackupRemoved;
+        public event EventHandler ConfigurationSaved;
         public SavesWindow(SaveManager manager, Game game, Func<Game, bool> isRunning)
         {
             this.manager = manager; this.game = game; this.isRunning = isRunning; profile = manager.Get(game);
-            Text = "Saves e backups — " + game.Name; Width = 950; Height = 610; MinimumSize = new System.Drawing.Size(800, 500); StartPosition = FormStartPosition.CenterParent;
+            bool configured = manager.HasConfiguredSaves(game);
+            Text = "Saves e backups — " + game.Name; Width = 1100; Height = 1050; MinimumSize = new System.Drawing.Size(950, 850); StartPosition = FormStartPosition.CenterParent;
             var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = AppTheme.Background }; mainContent = scroll;
-            var layout = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = false, Height = 655, ColumnCount = 1, RowCount = 3, BackColor = AppTheme.Background };
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 305));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 125)); layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 225));
+            var layout = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, RowCount = configured ? 4 : 2, BackColor = AppTheme.Background };
             var files = Section("ARQUIVOS DE SAVE", "Selecione o que deve ser incluído no backup deste jogo.");
             var sizeRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, WrapContents = false, BackColor = AppTheme.Surface, Tag = "save-card" };
             var updateSize = Button("Atualizar tamanho", delegate { RefreshSize(); });
@@ -48,25 +48,33 @@ namespace PhalkProfilesStandalone
             pathActions.Controls.Add(Button("Adicionar arquivo...", delegate { AddFile(); }));
             pathActions.Controls.Add(Button("Adicionar pasta...", delegate { AddFolder(); }));
             pathActions.Controls.Add(Button("Remover selecionado", delegate { if (paths.SelectedIndex >= 0) { profile.Entries.RemoveAt(paths.SelectedIndex); dirty = true; RefreshPaths(); } }));
+            pathActions.Controls.Add(Button("Salvar configuração", delegate { try { SavePaths(); Localization.Show(this, "Configuração salva.", Text); } catch (Exception ex) { Localization.Show(this, ex.Message, Text); } }));
             detectionPanel.Controls.Add(detectionCandidates); detectionPanel.Controls.Add(detectionInfo); detectionActions.Controls.Add(applyDetection); detectionActions.Controls.Add(finishDetection); detectionActions.Controls.Add(cancelDetection); detectionPanel.Controls.Add(detectionActions);
             finishDetection.Enabled = false; applyDetection.Visible = false;
             finishDetection.Click += async delegate { await FinishDetection(); }; applyDetection.Click += delegate { AddDetectionCandidates(); }; cancelDetection.Click += delegate { StopDetection(); };
-            paths.HorizontalScrollbar = true; paths.Dock = DockStyle.Fill; paths.BorderStyle = BorderStyle.FixedSingle;
+            paths.HorizontalScrollbar = true; paths.Dock = DockStyle.Top; paths.Height = 160; paths.BorderStyle = BorderStyle.FixedSingle;
+            emptyPaths.Dock = DockStyle.Top; emptyPaths.Height = 72;
             files.Controls.Add(paths); files.Controls.Add(emptyPaths); files.Controls.Add(pathActions); files.Controls.Add(sizeRow); files.Controls.Add(detectionPanel); ArrangeSection(files); files.Controls.SetChildIndex(sizeRow, files.Controls.Count - 3); layout.Controls.Add(files, 0, 0);
             var options = Section("AUTOMAÇÃO", "Configure o comportamento para este jogo.");
-            var optionList = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = AppTheme.Surface, Tag = "save-card" };
+            var optionList = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = AppTheme.Surface, Tag = "save-card" };
             optionList.Controls.Add(automatic); optionList.Controls.Add(excludeDetection); options.Controls.Add(optionList); ArrangeSection(options); layout.Controls.Add(options, 0, 1);
-            var actionsCard = Section("BACKUP E RESTAURAÇÃO", "Salve a configuração e crie uma cópia. Para restaurar, feche o jogo primeiro.");
-            var actions = ActionsRow(true);
-            actions.Height = 100;
-            actions.Controls.Add(Button("Salvar configuração", delegate { try { SavePaths(); Localization.Show(this, "Configuração salva.", Text); } catch (Exception ex) { Localization.Show(this, ex.Message, Text); } }));
-            actions.Controls.Add(Button("Fazer backup agora", async delegate { try { SavePaths(); await Run(delegate { return manager.Backup(game); }); } catch (Exception ex) { Localization.Show(this, ex.Message, Text); } }));
-            actions.Controls.Add(PrimaryButton(Localization.T("Restaurar"), async delegate { await History(false, false); }));
-            actions.Controls.Add(PrimaryButton(Localization.T("Restaurar em uma nova pasta"), async delegate { await History(false, true); }));
-            actions.Controls.Add(Button("Histórico e restauração...", async delegate { await History(false, false); }));
-            actions.Controls.Add(Button("Vincular histórico de outro PC...", async delegate { await History(true); }));
-            actions.Controls.Add(Button("Remover backup deste jogo...", async delegate { await RemoveBackup(); }));
-            actionsCard.Controls.Add(actions); ArrangeSection(actionsCard); layout.Controls.Add(actionsCard, 0, 2); scroll.Controls.Add(layout); Controls.Add(scroll);
+            if (configured) {
+                var caption = AppTheme.Label(game.Name, 11, AppTheme.Text, true); caption.Dock = DockStyle.Fill; caption.Padding = new Padding(8, 6, 0, 2); caption.AutoEllipsis = true;
+                var actionsCard = Section("BACKUP E RESTAURAÇÃO", "Crie ou restaure uma cópia. Para restaurar, feche o jogo primeiro.");
+                var actions = ActionsRow(true); actions.Height = 112;
+                actions.Controls.Add(Button("Fazer backup agora", async delegate { try { SavePaths(); await Run(delegate { return manager.Backup(game); }); } catch (Exception ex) { Localization.Show(this, ex.Message, Text); } }));
+                actions.Controls.Add(PrimaryButton("Restore", async delegate { await History(false); }));
+                actions.Controls.Add(PrimaryButton("Download Save", async delegate { await History(false); }));
+                actions.Controls.Add(Button("Change Restore Folder", async delegate { await History(true); }));
+                actions.Controls.Add(Button("Remove this game's backup...", async delegate { await RemoveBackup(); }));
+                actionsCard.Controls.Add(actions); ArrangeSection(actionsCard);
+                for (int i = 0; i < 4; i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                layout.Controls.Add(caption, 0, 0); layout.Controls.Add(actionsCard, 0, 1); layout.Controls.Add(files, 0, 2); layout.Controls.Add(options, 0, 3);
+            } else {
+                for (int i = 0; i < 2; i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                layout.Controls.Add(files, 0, 0); layout.Controls.Add(options, 0, 1);
+            }
+            scroll.Controls.Add(layout); Controls.Add(scroll);
             automatic.Checked = profile.Auto; excludeDetection.Checked = manager.DetectionDisabled(game); RefreshPaths();
             Disposed += delegate { if (sizeRequest != null) sizeRequest.Cancel(); if (activeDetection != null) activeDetection.Dispose(); };
             automatic.CheckedChanged += delegate { try { if (manager.HasConfiguredSaves(game)) manager.SetAutoBackup(game, automatic.Checked); else dirty = true; } catch (Exception ex) { dirty = true; Localization.Show(this, ex.Message, Text); } }; excludeDetection.CheckedChanged += delegate { dirty = true; };
@@ -77,15 +85,15 @@ namespace PhalkProfilesStandalone
         }
         static Panel Section(string title, string description)
         {
-            var card = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10), Padding = new Padding(16, 10, 16, 10), BackColor = AppTheme.Surface, Tag = "save-card" };
+            var card = new Panel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 0, 0, 10), Padding = new Padding(16, 10, 16, 10), BackColor = AppTheme.Surface, Tag = "save-card" };
             var subtitle = new Label { Text = description, Dock = DockStyle.Top, Height = 25, ForeColor = AppTheme.Muted, AutoEllipsis = true, Tag = "save-subtitle" };
             var heading = new Label { Text = title, Dock = DockStyle.Top, Height = 23, ForeColor = AppTheme.Accent, Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold), Tag = "save-heading" };
             card.Controls.Add(subtitle); card.Controls.Add(heading); return card;
         }
         static void ArrangeSection(Panel card) { var heading = card.Controls.Cast<Control>().First(c => (string)c.Tag == "save-heading"); var subtitle = card.Controls.Cast<Control>().First(c => (string)c.Tag == "save-subtitle"); card.Controls.SetChildIndex(heading, card.Controls.Count - 1); card.Controls.SetChildIndex(subtitle, card.Controls.Count - 2); }
         static FlowLayoutPanel ActionsRow(bool wrap = false) { return new FlowLayoutPanel { Dock = DockStyle.Top, Height = wrap ? 100 : 50, WrapContents = wrap, AutoScroll = true, BackColor = AppTheme.Surface, Tag = "save-card" }; }
-        static Button Button(string text, EventHandler click) { var button = AppTheme.Button(text); button.Click += click; return button; }
-        static Button PrimaryButton(string text, EventHandler click) { var button = AppTheme.Button(text, true); button.MinimumSize = new System.Drawing.Size(150, 42); button.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold); button.Click += click; return button; }
+        static Button Button(string text, EventHandler click) { var button = AppTheme.Button(text); button.Size = new System.Drawing.Size(178, 42); button.Margin = new Padding(5); button.Click += click; return button; }
+        static Button PrimaryButton(string text, EventHandler click) { var button = AppTheme.Button(text, true); button.Size = new System.Drawing.Size(178, 42); button.Margin = new Padding(5); button.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold); button.Click += click; return button; }
         async Task<DialogResult> ShowEmbedded(Form page)
         {
             mainContent.Visible = false;
@@ -127,7 +135,7 @@ namespace PhalkProfilesStandalone
             catch (Exception ex) { if (!IsDisposed && !request.IsCancellationRequested) { sizeInfo.Text = Localization.T("Não foi possível calcular o tamanho dos saves."); new ToolTip().SetToolTip(sizeInfo, ex.Message); } }
             finally { if (ReferenceEquals(sizeRequest, request)) sizeRequest = null; request.Dispose(); }
         }
-        void SavePaths() { profile.Auto = automatic.Checked; manager.Set(game, profile); manager.SetDetectionDisabled(game, excludeDetection.Checked); dirty = false; RefreshSize(); }
+        void SavePaths() { bool wasConfigured = manager.HasConfiguredSaves(game); profile.Auto = automatic.Checked; manager.Set(game, profile); manager.SetDetectionDisabled(game, excludeDetection.Checked); dirty = false; RefreshSize(); if (!wasConfigured && manager.HasConfiguredSaves(game)) { var handler = ConfigurationSaved; if (handler != null) handler(this, EventArgs.Empty); } }
         async Task RemoveBackup()
         {
             if (!manager.HasConfiguredSaves(game)) { Localization.Show(this, "Este jogo não possui um backup configurado.", Text); return; }
@@ -146,7 +154,7 @@ namespace PhalkProfilesStandalone
             try {
                 var entry = manager.Entry(game, path, folder);
                 foreach (var existing in profile.Entries) if (String.Equals(manager.Resolve(game, existing), path, StringComparison.OrdinalIgnoreCase)) return;
-                profile.Entries.Add(entry); dirty = true; RefreshPaths();
+                profile.Entries.Add(entry); automatic.Checked = true; excludeDetection.Checked = true; dirty = true; RefreshPaths();
             } catch (Exception ex) { Localization.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error); }
         }
         void AddFile() { using (var dialog = new OpenFileDialog { Title = Localization.T("Escolha os arquivos de save"), Multiselect = true }) if (dialog.ShowDialog(this) == DialogResult.OK) foreach (string file in dialog.FileNames) AddPath(file, false); }
@@ -256,19 +264,19 @@ namespace PhalkProfilesStandalone
             catch (Exception ex) { Localization.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error); }
             finally { if (!IsDisposed) Enabled = true; }
         }
-        async Task History(bool link, bool toNewFolder = false)
+        async Task History(bool changeFolder)
         {
             List<RemoteVersion> versions;
             Enabled = false;
-            try { versions = await Task.Run(delegate { return manager.History(link ? null : profile.History); }); }
+            try { versions = await Task.Run(delegate { return manager.History(profile.History); }); }
             catch (Exception ex) { Localization.Show(this, ex.Message, Text); return; }
             finally { if (!IsDisposed) Enabled = true; }
             if (IsDisposed) return;
-            using (var dialog = new Form { Text = link ? "Vincular histórico existente" : "Histórico e restauração", Width = 750, Height = 450, StartPosition = FormStartPosition.CenterParent }) {
+            using (var dialog = new Form { Text = "Download Save", Width = 750, Height = 450, StartPosition = FormStartPosition.CenterParent }) {
                 var list = new ListBox { Dock = DockStyle.Fill }; foreach (var version in versions) list.Items.Add(version);
                 var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 58, Padding = new Padding(12, 7, 12, 7), FlowDirection = FlowDirection.RightToLeft, WrapContents = false, BackColor = AppTheme.Surface };
-                var ok = AppTheme.Button(link ? "Vincular histórico selecionado" : Localization.T(toNewFolder ? "Restaurar em uma nova pasta" : "Restaurar"), true); ok.MinimumSize = new System.Drawing.Size(150, 42); ok.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold);
-                var help = new Label { Dock = DockStyle.Top, Height = 58, Padding = new Padding(12, 10, 12, 0), Text = versions.Count == 0 ? "Nenhum backup disponível neste destino." : link ? "Escolha o backup de outro computador para vincular este jogo. Nenhum arquivo será restaurado ainda." : "Escolha uma cópia para revisar os arquivos e os locais de restauração." };
+                var ok = AppTheme.Button("Continue", true); ok.MinimumSize = new System.Drawing.Size(150, 42); ok.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold);
+                var help = new Label { Dock = DockStyle.Top, Height = 58, Padding = new Padding(12, 10, 12, 0), Text = versions.Count == 0 ? "Nenhum backup disponível neste destino." : "Selecione uma cópia para confirmar a restauração." };
                 ok.Enabled = versions.Count > 0;
                 actions.Controls.Add(ok); dialog.Controls.Add(list); dialog.Controls.Add(actions); dialog.Controls.Add(help);
                 ok.Click += async delegate {
@@ -277,27 +285,19 @@ namespace PhalkProfilesStandalone
                     dialog.Enabled = false;
                     try {
                         var manifest = await Task.Run(delegate { return manager.Download(selected, archive); });
-                        if (link) {
-                            if (Localization.Show(dialog, Localization.Format("Vincular o histórico de {0} a {1}? Os caminhos configurados serão substituídos. Nenhum arquivo será restaurado agora.", "Link {0}'s history to {1}? Configured paths will be replaced. No files will be restored yet.", selected.Game, game.Name), Text, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
-                            profile = manifest.Profile; profile.Name = game.Name; profile.Auto = false; manager.Set(game, profile); automatic.Checked = false; dirty = false; RefreshPaths(); dialog.Close(); return;
-                        }
                         if (isRunning(game)) throw new InvalidOperationException("Feche o jogo antes de restaurar os saves.");
-                        Dictionary<string, string> locations;
-using (var mapping = new RestoreMappingDialog(manager, game, manifest)) {
-                            if (toNewFolder) {
+                        var locations = new Dictionary<string, string>();
+                        if (changeFolder) {
                                 using (var picker = new FolderBrowserDialog { Description = Localization.T("Selecione a pasta onde os saves serão restaurados.") }) {
                                     if (picker.ShowDialog(dialog) != DialogResult.OK) return;
                                     foreach (var entry in manifest.Profile.Entries) {
                                         string safeName = String.Join("_", (entry.Root + "_" + entry.Relative).Split(Path.GetInvalidFileNameChars()));
                                         if (String.IsNullOrWhiteSpace(safeName)) safeName = entry.Id;
-                                        mapping.Changes[entry.Id] = Path.Combine(picker.SelectedPath, safeName);
+                                        locations[entry.Id] = entry.Folder ? Path.Combine(picker.SelectedPath, safeName) : Path.Combine(picker.SelectedPath, Path.GetFileName(entry.Relative));
                                     }
                                 }
-                            }
-                            if (await ShowEmbedded(mapping) != DialogResult.OK) return;
-                            locations = new Dictionary<string, string>(mapping.Changes);
                         }
-                        if (!RestoreMappingDialog.ConfirmFiles(dialog, manager, game, manifest, locations)) return;
+                        if (!RestoreMappingDialog.ConfirmFiles(dialog, manager, game, manifest, locations, changeFolder)) return;
                         if (isRunning(game)) throw new InvalidOperationException("O jogo está em execução. Feche-o antes de restaurar os saves.");
                         await Task.Run(delegate { manager.Restore(game, archive, manifest, locations); });
                         if (locations.Count > 0) {

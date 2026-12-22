@@ -72,6 +72,7 @@ namespace PhalkProfilesStandalone
         bool exiting;
         bool steamAchievements;
         bool gogAchievements;
+        bool startMinimized;
         readonly string settingsFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PhalkProfilesStandalone", "settings.txt");
         readonly Dictionary<string, string> fingerprints = new Dictionary<string, string>();
         readonly Dictionary<string, long> trackedSeconds = new Dictionary<string, long>();
@@ -283,6 +284,7 @@ namespace PhalkProfilesStandalone
             lock (fingerprints) fingerprints.Clear();
         }
         internal bool StartupEnabled { get { return IsStartupEnabled(); } }
+        internal bool StartMinimized { get { return startMinimized; } }
         internal string CurrentGame { get { return runningGame == null ? Localization.T("Nenhum jogo detectado") : runningGame.Name; } }
         internal string CurrentDuration { get { long seconds = sessionStarted.HasValue ? Math.Max(0, (long)(DateTime.UtcNow - sessionStarted.Value).TotalSeconds) : 0; return String.Format("{0:00}:{1:00}:{2:00}", seconds / 3600, (seconds / 60) % 60, seconds % 60); } }
         internal string SaveDetectionStatus { get { return Localization.TranslateDynamic(detectionStatus); } }
@@ -307,7 +309,7 @@ namespace PhalkProfilesStandalone
         internal void TriggerReverseSync() { ReverseSync(); }
         internal void TriggerReview() { ReviewPendingSaves(); }
         internal void TestCredentials(string name, string secret) { Post(name, secret, "[]"); }
-        internal void SaveCredentials(string name, string secret, bool startup)
+        internal void SaveCredentials(string name, string secret, bool startup, bool minimized)
         {
             if (busy) throw new InvalidOperationException("Aguarde a sincronização terminar antes de alterar a conta.");
             name = (name ?? "").Trim();
@@ -315,9 +317,9 @@ namespace PhalkProfilesStandalone
             if (saveManager != null && saveManager.Destination == "Phalk Profiles Cloud Saves" && saveManager.PendingCount > 0 && !String.Equals(user, name, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Há backups pendentes para a conta atual. Envie-os ou altere o destino antes de trocar de conta.");
             Directory.CreateDirectory(Path.GetDirectoryName(settingsFile));
-            File.WriteAllLines(settingsFile, new string[] { name, Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(secret), null, DataProtectionScope.CurrentUser)) });
+            File.WriteAllLines(settingsFile, new string[] { name, Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(secret), null, DataProtectionScope.CurrentUser)), minimized ? "1" : "0" });
             user = name; password = secret; lock (fingerprints) fingerprints.Clear();
-            SetStartupEnabled(startup);
+            startMinimized = minimized; SetStartupEnabled(startup, minimized);
         }
         void RefreshLiveShortcuts()
         {
@@ -336,7 +338,7 @@ namespace PhalkProfilesStandalone
         }
         void LoadSettings()
         {
-            try { var lines = File.ReadAllLines(settingsFile); user = lines[0]; password = Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(lines[1]), null, DataProtectionScope.CurrentUser)); if (lines.Length > 2) File.WriteAllLines(settingsFile, new string[] { lines[0], lines[1] }); } catch { }
+            try { var lines = File.ReadAllLines(settingsFile); user = lines[0]; password = Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(lines[1]), null, DataProtectionScope.CurrentUser)); startMinimized = lines.Length > 2 && lines[2] == "1"; } catch { }
         }
         void Configure()
         {
@@ -346,7 +348,8 @@ namespace PhalkProfilesStandalone
                 var inputUser = new TextBox { Left = 100, Top = 17, Width = 220, Text = user };
                 var labelPassword = new Label { Text = "Password:", Left = 15, Top = 55, Width = 80 };
                 var inputPassword = new TextBox { Left = 100, Top = 52, Width = 220, Text = password, UseSystemPasswordChar = true };
-                var startup = new CheckBox { Text = "Start with Windows", Left = 100, Top = 90, Width = 220, Checked = IsStartupEnabled() };
+                var startup = new CheckBox { Text = "Start with Windows", Left = 100, Top = 90, Width = 140, Checked = IsStartupEnabled() };
+                var minimized = new CheckBox { Text = "Start minimized to tray", Left = 240, Top = 90, Width = 140, Checked = startMinimized };
                 var save = new Button { Text = "Save", Left = 270, Top = 130, DialogResult = DialogResult.OK };
                 var test = new Button { Text = "Test connection", Left = 120, Top = 130, Width = 120 };
                 test.Click += delegate {
@@ -357,12 +360,13 @@ namespace PhalkProfilesStandalone
                         try { form.BeginInvoke((MethodInvoker)delegate { test.Enabled = true; Localization.Show(form, message, "Phalk Profiles"); }); } catch (InvalidOperationException) { }
                     });
                 };
-                form.Controls.AddRange(new Control[] { labelUser, inputUser, labelPassword, inputPassword, startup, save, test }); form.AcceptButton = save;
+                form.Controls.AddRange(new Control[] { labelUser, inputUser, labelPassword, inputPassword, startup, minimized, save, test }); form.AcceptButton = save;
                 if (form.ShowDialog() != DialogResult.OK) return;
                 user = inputUser.Text.Trim(); password = inputPassword.Text;
                 Directory.CreateDirectory(Path.GetDirectoryName(settingsFile));
-                File.WriteAllLines(settingsFile, new string[] { user, Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(password), null, DataProtectionScope.CurrentUser)) });
-                try { SetStartupEnabled(startup.Checked); }
+                File.WriteAllLines(settingsFile, new string[] { user, Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(password), null, DataProtectionScope.CurrentUser)), minimized.Checked ? "1" : "0" });
+                startMinimized = minimized.Checked;
+                try { SetStartupEnabled(startup.Checked, minimized.Checked); }
                 catch (Exception ex) { Log(ex); Localization.Show("Could not update Windows startup: " + ex.Message, "Phalk Profiles", MessageBoxButtons.OK, MessageBoxIcon.Error); }
                 lock (fingerprints) fingerprints.Clear();
             }
@@ -374,11 +378,11 @@ namespace PhalkProfilesStandalone
             try { using (var key = Registry.CurrentUser.OpenSubKey(StartupRegistryPath)) return key != null && key.GetValue(StartupRegistryName) != null; }
             catch (Exception ex) { Log(ex); return false; }
         }
-        static void SetStartupEnabled(bool enabled)
+        static void SetStartupEnabled(bool enabled, bool minimized)
         {
             using (var key = Registry.CurrentUser.CreateSubKey(StartupRegistryPath)) {
                 if (key == null) throw new InvalidOperationException("Cannot open the Windows startup registry key.");
-                if (enabled) key.SetValue(StartupRegistryName, "\"" + Application.ExecutablePath + "\"", RegistryValueKind.String);
+                if (enabled) key.SetValue(StartupRegistryName, "\"" + Application.ExecutablePath + "\"" + (minimized ? " -silent" : ""), RegistryValueKind.String);
                 else key.DeleteValue(StartupRegistryName, false);
             }
         }

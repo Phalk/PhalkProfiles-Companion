@@ -41,6 +41,7 @@ namespace PhalkProfilesStandalone
         ListBox saveGameSelector;
         TextBox settingsName, settingsPassword;
         CheckBox settingsStartup;
+        CheckBox settingsStartMinimized;
         Label footer;
         string page = "inicio";
         public MainWindow(TrayApplication app)
@@ -172,6 +173,7 @@ namespace PhalkProfilesStandalone
                 try {
                     var view = new SavesWindow(app.SavesForDisplay(), choice.Game, app.GameIsRunning) { TopLevel = false, FormBorderStyle = FormBorderStyle.None, MinimumSize = Size.Empty, Dock = DockStyle.Fill };
                     view.BackupRemoved += delegate { if (!IsDisposed && IsHandleCreated) BeginInvoke((MethodInvoker)delegate { if (!IsDisposed && page == "saves") Navigate("saves"); }); };
+                    view.ConfigurationSaved += delegate { if (!IsDisposed && IsHandleCreated) BeginInvoke((MethodInvoker)delegate { if (!IsDisposed && page == "saves") { Navigate("saves"); SelectSaveGame(choice.Game.Id); } }); };
                     AppTheme.Apply(view); Localization.Apply(view); host.Controls.Add(view); currentSaves = view; view.Show();
                 } catch (Exception ex) { Localization.Show(this, ex.Message, "Saves e backups", MessageBoxButtons.OK, MessageBoxIcon.Error); }
             };
@@ -216,7 +218,7 @@ namespace PhalkProfilesStandalone
             var destinationHelp = AppTheme.Label("O destino vale para todos os jogos.", 9, AppTheme.Muted); destinationHelp.Location = new Point(18, 30); destinationHelp.Tag = "save-muted";
             var destinationStatus = AppTheme.Label("", 9, AppTheme.Accent); destinationStatus.Location = new Point(18, 52); destinationStatus.Tag = "save-status";
             Action refreshDestination = delegate { string value = managerGlobal.Destination; destinationStatus.Text = Localization.Format("Destino: {0}   |   Backups pendentes: {1}", "Destination: {0}   |   Pending backups: {1}", value == "Local folder" ? Localization.Format("Pasta local — {0}", "Local folder — {0}", managerGlobal.LocalFolder) : value == "Not configured" ? Localization.Format("não configurado", "not configured") : value, managerGlobal.PendingCount); };
-            var chooseDestination = AppTheme.Button("Escolher destino..."); var retry = AppTheme.Button("Reenviar backups pendentes");
+            var chooseDestination = AppTheme.Button("Configure Backup"); var retry = AppTheme.Button("Reenviar backups pendentes");
             chooseDestination.Click += delegate { Navigate("destino-backup"); };
             retry.Click += async delegate { retry.Enabled = false; try { await Task.Run(delegate { managerGlobal.Retry(); }); Localization.Show(this, Localization.Format("Backups pendentes: {0}", "Pending backups: {0}", managerGlobal.PendingCount), "Saves e backups"); } catch (Exception ex) { Localization.Show(this, ex.Message, "Saves e backups", MessageBoxButtons.OK, MessageBoxIcon.Error); } finally { if (!destination.IsDisposed) { retry.Enabled = true; refreshDestination(); } } };
             EventHandler cloudChanged = delegate { if (!destination.IsDisposed && destination.IsHandleCreated) try { destination.BeginInvoke((MethodInvoker)delegate { if (!destination.IsDisposed) refreshDestination(); }); } catch (InvalidOperationException) { } };
@@ -236,6 +238,7 @@ namespace PhalkProfilesStandalone
             body.Controls.Add(editor);
         }
         sealed class GameChoice { public Game Game; public GameChoice(Game game) { Game = game; } public override string ToString() { string store = Game.Id.StartsWith("steamshortcut_", StringComparison.OrdinalIgnoreCase) ? "Steam shortcut" : Game.Platform ?? "Steam"; return Game.Name + "  ·  " + store; } }
+        void RefreshSaveConfiguration(string gameId) { Navigate("saves"); SelectSaveGame(gameId); }
         public bool SelectSaveGame(string id)
         {
             if (page != "saves" || saveGameSelector == null || saveGameSelector.IsDisposed) return false;
@@ -444,9 +447,12 @@ namespace PhalkProfilesStandalone
             var card = Card(570); var p = CardContent(card); p.Controls.Add(AppTheme.Label("Conta Phalk Profiles", 14, AppTheme.Text, true)); p.Controls.Add(AppTheme.Label("A senha é protegida pela conta do Windows.", 9, AppTheme.Muted));
             p.Controls.Add(AppTheme.Label("Usuário", 9, AppTheme.Text, true)); var name = new TextBox { Text = app.Username, Width = 350, BackColor = AppTheme.Background, ForeColor = AppTheme.Text, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(0, 0, 0, 14) }; settingsName = name; p.Controls.Add(name);
             p.Controls.Add(AppTheme.Label("Senha", 9, AppTheme.Text, true)); var password = new TextBox { Text = app.Password, Width = 350, UseSystemPasswordChar = true, BackColor = AppTheme.Background, ForeColor = AppTheme.Text, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(0, 0, 0, 14) }; settingsPassword = password; p.Controls.Add(password);
-            var startup = new CheckBox { Text = "Iniciar junto com o Windows", AutoSize = true, Checked = app.StartupEnabled, ForeColor = AppTheme.Text, Margin = new Padding(0, 0, 0, 12) }; settingsStartup = startup; p.Controls.Add(startup);
+            var startupOptions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(0, 0, 0, 12), BackColor = AppTheme.Surface };
+            var startup = new CheckBox { Text = "Iniciar junto com o Windows", AutoSize = true, Checked = app.StartupEnabled, ForeColor = AppTheme.Text, Margin = new Padding(0, 0, 18, 0) };
+            var minimized = new CheckBox { Text = "Iniciar minimizado na bandeja", AutoSize = true, Checked = app.StartMinimized, ForeColor = AppTheme.Text, Margin = new Padding(0) };
+            settingsStartup = startup; settingsStartMinimized = minimized; startupOptions.Controls.Add(startup); startupOptions.Controls.Add(minimized); p.Controls.Add(startupOptions);
             var actions = Actions(); var save = AppTheme.Button("Salvar configurações", true); var test = AppTheme.Button("Testar conexão"); actions.Controls.Add(save); actions.Controls.Add(test); p.Controls.Add(actions);
-            save.Click += delegate { try { app.SaveCredentials(name.Text, password.Text, startup.Checked); Localization.Show(this, "Configurações salvas.", Text); } catch (Exception ex) { Localization.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error); } };
+            save.Click += delegate { try { app.SaveCredentials(name.Text, password.Text, startup.Checked, minimized.Checked); Localization.Show(this, "Configurações salvas.", Text); } catch (Exception ex) { Localization.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error); } };
             test.Click += async delegate {
                 string user = name.Text.Trim(), secret = password.Text; test.Enabled = false;
                 try { await Task.Run(delegate { app.TestCredentials(user, secret); }); Localization.Show(this, "Conexão e autenticação confirmadas.", Text); }
@@ -459,11 +465,12 @@ namespace PhalkProfilesStandalone
             language.SelectedIndex = Localization.Preference == "pt-BR" ? 1 : Localization.Preference == "en" ? 2 : 0; p.Controls.Add(language);
             var applyLanguage = AppTheme.Button("Aplicar idioma"); p.Controls.Add(applyLanguage);
             applyLanguage.Click += delegate {
-                string draftName = name.Text, draftPassword = password.Text; bool draftStartup = startup.Checked;
+                string draftName = name.Text, draftPassword = password.Text; bool draftStartup = startup.Checked, draftMinimized = minimized.Checked;
                 try {
                     Localization.Set(language.SelectedIndex == 1 ? "pt-BR" : language.SelectedIndex == 2 ? "en" : "system");
                     app.RefreshLanguage(); RefreshNavigation(); Navigate("configuracoes");
                     settingsName.Text = draftName; settingsPassword.Text = draftPassword; settingsStartup.Checked = draftStartup;
+                    settingsStartMinimized.Checked = draftMinimized;
                 } catch (Exception ex) { Localization.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error); }
             };
             body.Controls.Add(card);

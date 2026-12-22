@@ -88,7 +88,7 @@ namespace PhalkProfilesStandalone
 
         void BuildCloud()
         {
-            var info = AppTheme.Label(Localization.Format("Usa a conta configurada no aplicativo.\n\nO servidor mantém somente o backup mais recente de cada jogo.\nO limite total é de 200 MB por conta.", "Uses the account configured in the app.\n\nThe server keeps only the latest backup for each game.\nThe total limit is 200 MB per account."), 10, AppTheme.Text);
+            var info = AppTheme.Label(Localization.Format("Usa a conta configurada no aplicativo.\n\nO servidor mantém somente o backup mais recente de cada jogo.", "Uses the account configured in the app.\n\nThe server keeps only the latest backup for each game."), 10, AppTheme.Text);
             info.Dock = DockStyle.Top; info.Height = 96; cloudPanel.Controls.Add(info); cloudPanel.Controls.Add(new CloudUsageView(manager));
         }
 
